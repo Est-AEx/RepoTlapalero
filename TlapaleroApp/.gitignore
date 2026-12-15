@@ -1,5 +1,5 @@
 # Datos del usuario (configuración, base de precios, respaldos, PDFs generados, fotos propias)
-data/*
+
 !data/.gitkeep
 __pycache__/
 *.pyc
