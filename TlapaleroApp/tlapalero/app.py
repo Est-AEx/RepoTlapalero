@@ -1,0 +1,174 @@
+"""Punto de entrada común de la consola y la GUI.
+
+``Aplicacion`` junta: rutas, persistencia (config + precios), el catálogo en memoria, las fábricas
+de código de barras/imágenes y los servicios (gestión del catálogo, precios, generación de PDFs).
+
+Guardado automático
+-------------------
+Toda modificación del catálogo pasa por ``with app.modificar("descripción"):``. Al salir del bloque sin
+error, la configuración se guarda en disco (escritura atómica + respaldo). Si ocurre un error, la
+configuración en memoria vuelve exactamente a como estaba. Los precios se confirman en SQLite en cada
+operación. Por eso, cerrar la app en cualquier momento no pierde nada de lo ya hecho.
+"""
+from __future__ import annotations
+
+import copy
+import os
+from collections import deque
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+from .core.barcodes import BarcodeFactory
+from .core.catalogo import Catalogo
+from .core.cotizacion import Cotizacion
+from .core.imagenes import BibliotecaImagenes
+from .core.pdf.base import Cancelado
+from .core.pdf.catalogo import GeneradorCatalogo
+from .core.pdf.lista_precios import GeneradorListaPrecios
+from .core.pdf.simplificado import GeneradorCatalogoSimplificado
+from .paths import PROTOTIPO, Rutas, resolver_rutas
+from .storage.config_store import ConfigStore
+from .storage.migrar import inicializar_datos
+from .storage.price_store import PriceStore
+
+__all__ = ["Aplicacion", "Cancelado", "FORMATOS_PDF"]
+
+# formato -> (clase, nombre base, admite_precios_opcionales)
+FORMATOS_PDF = {
+    "normal": (GeneradorCatalogo, "catalogo"),
+    "simplificado": (GeneradorCatalogoSimplificado, "catalogo_simplificado"),
+    "lista": (GeneradorListaPrecios, "catalogoPrecios"),
+}
+
+
+class Aplicacion:
+    def __init__(self, rutas: Rutas, config_store: ConfigStore, precios: PriceStore, config: dict):
+        self.rutas = rutas
+        self.config_store = config_store
+        self.precios = precios
+        self.config = config
+        self.catalogo = Catalogo(self.config, self.precios)
+        self.barcodes = BarcodeFactory(self.catalogo)
+        self.imagenes = BibliotecaImagenes(self.catalogo, rutas.raices_imagenes, rutas.imagenes)
+        self._historial: deque = deque(maxlen=30)
+        self._profundidad = 0
+        self._observadores: list[Callable[[str], None]] = []
+        # servicios (import tardío para evitar ciclos)
+        from .core.gestion import Gestion
+        from .core.precios import ServicioPrecios
+        self.gestion = Gestion(self)
+        self.servicio_precios = ServicioPrecios(self)
+
+    # ------------------------------------------------------------ ciclo de vida
+    @classmethod
+    def abrir(cls, datos: str | os.PathLike | None = None, prototipo: Path = PROTOTIPO) -> "Aplicacion":
+        rutas = resolver_rutas(datos).asegurar()
+        cs = ConfigStore(rutas.config, rutas.respaldos)
+        ps = PriceStore(rutas.db)
+        resumen = inicializar_datos(rutas, cs, ps, prototipo)
+        app = cls(rutas, cs, ps, cs.cargar())
+        app.resumen_inicio = resumen
+        return app
+
+    def cerrar(self) -> None:
+        self.config_store.guardar(self.config)
+        self.precios.cerrar()
+
+    # ----------------------------------------------------------- modificaciones
+    def suscribir(self, callback: Callable[[str], None]) -> None:
+        """La GUI se suscribe para refrescar vistas cuando cambia el catálogo."""
+        self._observadores.append(callback)
+
+    def _notificar(self, descripcion: str) -> None:
+        for cb in list(self._observadores):
+            cb(descripcion)
+
+    @contextmanager
+    def modificar(self, descripcion: str = ""):
+        """Agrupa cambios al catálogo: guarda al terminar, o revierte todo si hubo un error."""
+        self._profundidad += 1
+        snapshot = copy.deepcopy(self.config) if self._profundidad == 1 else None
+        try:
+            yield self.config
+        except BaseException:
+            if snapshot is not None:
+                self._restaurar(snapshot)
+            raise
+        else:
+            if self._profundidad == 1 and self.config != snapshot:
+                self.config_store.guardar(self.config)
+                self._historial.append((descripcion, snapshot))
+                self.imagenes.refrescar()
+                self._notificar(descripcion)
+        finally:
+            self._profundidad -= 1
+
+    def _restaurar(self, snapshot: dict) -> None:
+        self.config.clear()
+        self.config.update(copy.deepcopy(snapshot))
+
+    def puede_deshacer(self) -> bool:
+        return bool(self._historial)
+
+    def deshacer(self) -> Optional[str]:
+        """Revierte el último cambio al catálogo hecho en esta sesión. Devuelve su descripción."""
+        if not self._historial:
+            return None
+        descripcion, snapshot = self._historial.pop()
+        self._restaurar(snapshot)
+        self.config_store.guardar(self.config)
+        self.imagenes.refrescar()
+        self._notificar(f"deshacer: {descripcion}")
+        return descripcion
+
+    def restaurar_respaldo(self, ruta: Path) -> None:
+        datos = self.config_store.restaurar(ruta)
+        self._restaurar(datos)
+        self._historial.clear()
+        self.imagenes.refrescar()
+        self._notificar("restaurar respaldo")
+
+    # ---------------------------------------------------------------- generación
+    def nombre_salida(self, formato: str, etiqueta: str = "", mostrar_precios: bool = True) -> Path:
+        if formato == "lista":
+            base = "catalogoPrecios" if mostrar_precios else "catalogoSinPrecios"
+        else:
+            base = FORMATOS_PDF[formato][1]
+        nombre = f"{base}_{etiqueta}.pdf" if etiqueta else f"{base}.pdf"
+        return self.rutas.salidas / nombre
+
+    def codigos_para(self, materiales: Optional[Iterable[str]] = None) -> list[str]:
+        codigos = list(self.catalogo.todos_los_codigos(materiales))
+        if not codigos:
+            raise ValueError("No hay códigos válidos para la selección")
+        return codigos
+
+    def generar_pdf(self, formato: str, *, materiales: Optional[Iterable[str]] = None, etiqueta: str = "",
+                    mostrar_precios: bool = True, salida: str | os.PathLike | None = None,
+                    al_log=None, al_progreso=None, cancelado=None) -> Path:
+        """Genera un catálogo/lista en PDF y devuelve la ruta. Lanza Cancelado si se cancela."""
+        if formato not in FORMATOS_PDF:
+            raise ValueError(f"Formato desconocido: {formato}")
+        clase = FORMATOS_PDF[formato][0]
+        codigos = self.codigos_para(materiales)
+        destino = Path(salida) if salida else self.nombre_salida(formato, etiqueta, mostrar_precios)
+        kw = dict(al_log=al_log, al_progreso=al_progreso, cancelado=cancelado)
+        if formato != "simplificado":
+            kw["mostrar_precios"] = mostrar_precios
+        self.imagenes.refrescar()
+        generador = clase(self.catalogo, self.barcodes, self.imagenes, str(destino), **kw)
+        if not generador.generar(codigos):
+            raise RuntimeError("No se pudo generar el PDF")
+        return destino
+
+    # --------------------------------------------------------------- cotización
+    def nueva_cotizacion(self, material: Optional[str] = None) -> Cotizacion:
+        return Cotizacion(self.catalogo, material=material)
+
+    def logo(self) -> Optional[str]:
+        for raiz in reversed(self.rutas.raices_imagenes):
+            p = raiz / "tlapalogo.png"
+            if p.exists():
+                return str(p)
+        return None
