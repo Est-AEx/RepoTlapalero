@@ -1,212 +1,112 @@
-# RepoTlapalero
+# TlapaleroApp
 
-Proyecto enfocado en la modernización de la Tlapæx.
+Versión reestructurada del catálogo de la tlapalería: **la misma lógica del prototipo** (`../BarCodeProyect/catfast.py`), separada en capas para tener **dos aplicaciones a elegir** —una de **consola** y otra con **interfaz gráfica**— sobre el mismo núcleo y los mismos datos.
 
-Este repositorio contiene **BarCodeProyect**, una herramienta de consola en Python para una tlapalería (ferretería). Permite generar **catálogos con códigos de barras**, **listas de precios** y **cotizaciones** en PDF, y administrar todo el sistema de códigos, medidas y precios desde archivos JSON.
+El prototipo **no se modifica**: esta carpeta solo lo lee (una vez, para importar su configuración y precios).
 
----
-
-## Contenido
-
-- [Qué hace](#qué-hace)
-- [Requisitos](#requisitos)
-- [Instalación y uso](#instalación-y-uso)
-- [Cómo funciona el sistema de códigos](#cómo-funciona-el-sistema-de-códigos)
-- [Menú principal](#menú-principal)
-- [Estructura del proyecto](#estructura-del-proyecto)
-- [Archivos de configuración](#archivos-de-configuración)
-- [Imágenes de productos](#imágenes-de-productos)
-- [Archivos que genera](#archivos-que-genera)
-- [Limitaciones conocidas](#limitaciones-conocidas)
-
----
-
-## Qué hace
-
-- Asigna a cada producto un **código de 4 caracteres** (material + subtipo + medida) y construye a partir de él un código de barras **Code128**.
-- Genera **catálogos en PDF** (tamaño carta, cuadrícula de 3 × 6 por página) con encabezado y colores por material, foto del producto, código de barras y precio.
-- Ofrece una versión **simplificada** del catálogo, con código de barras grande y colores por medida.
-- Genera **listas de precios** en PDF, con precios impresos o con solo el símbolo `$` para escribirlos a mano.
-- Genera **cotizaciones** individuales o masivas (por material y rango), en PDF y JSON.
-- Permite **modificar precios** por porcentaje, por material, por subtipo o por códigos específicos.
-- Permite **gestionar materiales, subtipos, medidas, restricciones, colores y códigos especiales** sin tocar el código fuente.
-
-## Requisitos
-
-- Python 3.8 o superior
-- Las librerías de `BarCodeProyect/requisitos.txt`:
-
-```
-reportlab>=4.0.0
-python-barcode>=0.13.0
-Pillow>=9.0.0
-pandas>=1.5.0
-openpyxl>=3.0.0
-```
-
-Opcional: `tqdm`, para mostrar barras de progreso. No está en `requisitos.txt`, pero el programa funciona sin ella.
-
-## Instalación y uso
+## Instalación (Ubuntu / WSL)
 
 ```bash
-git clone https://github.com/Est-AEx/RepoTlapalero.git
-cd RepoTlapalero/BarCodeProyect
-
-pip install -r requisitos.txt
-pip install tqdm   # opcional
-
-python catfast.py
+cd RepoTlapalero/TlapaleroApp
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt          # solo consola
+pip install -r requirements-gui.txt      # consola + interfaz gráfica
 ```
 
-> **Importante:** ejecuta el programa desde dentro de la carpeta `BarCodeProyect/`. Las rutas a `config_data.json`, `precios.json`, `codigos.txt` e `imagenes/` son relativas a la carpeta actual.
+## Uso
 
-Al iniciar se abre un menú interactivo. Para generar un catálogo:
+```bash
+python run_cli.py            # consola (menú interactivo)
+python run_gui.py            # interfaz gráfica
 
-1. Elige **1. Generar Catalogo de Codigos de Barras**.
-2. Selecciona catálogo normal o simplificado.
-3. Indica el archivo de códigos (por defecto `codigos.txt`) y el nombre del PDF de salida.
-4. Elige catálogo completo o un **rango de materiales** (por ejemplo `7-C` o `A-F`).
-5. Elige si quieres **mostrar los precios** o dejar solo el símbolo `$`.
-
-## Cómo funciona el sistema de códigos
-
-Cada producto se identifica con un código de 4 caracteres:
-
-```
-  A  BB  C
-  │  │   └── Medida   (1 carácter)
-  │  └────── Subtipo   (2 caracteres, 00–ZZ)
-  └───────── Material  (1 carácter, 0–Z)
+# Sin menú, útil para automatizar:
+python run_cli.py generar --formato lista --materiales 7-C --salida lista.pdf
+python run_cli.py generar --formato normal --sin-precios
 ```
 
-| Parte | Ejemplo | Significado |
-|-------|---------|-------------|
-| Material | `0` | Cobre L |
-| Subtipo | `00` | Tramo de tubo |
-| Medida | `0` | ½" |
+Opciones comunes: `--datos RUTA` (otra carpeta de datos) o la variable `TLAPALERO_DATOS`.
 
-Así, `0000` es **Cobre L, tramo de tubo, ½"**.
+### Notas para WSL
 
-A partir del código se derivan:
+* **Ventanas:** en Windows 11 (y Windows 10 reciente con WSL actualizado) funcionan directo con WSLg. Revisa con `wsl --version` y `echo $DISPLAY` (debe mostrar `:0`). Si Qt no abre, instala `sudo apt install libxcb-cursor0`.
+* **Ubicación:** trabaja dentro del sistema de archivos de Linux (`~/proyectos/...`), **no** en `/mnt/c/...`: con miles de imágenes y una base de datos, es mucho más lento.
+* **Abrir PDFs:** el botón «Abrir PDF» usa `explorer.exe` desde WSL para abrirlos con el visor de Windows.
+* **Entregar a otra PC con Windows:** empaqueta con PyInstaller **desde Windows** (no desde WSL); el código es el mismo.
 
-- **Clave de registro**, por ejemplo `COBLTT13`.
-- **Clave legible**, por ejemplo `COB-L-TRAMO TUBO-½"`.
-- **Código numérico del código de barras**: el prefijo configurado (`2026` por defecto) más el código, por ejemplo `20260000`.
+## Dónde se guardan tus datos (y por qué no se pierden)
 
-Los materiales incluyen cobre (L, M, N), PVC sanitario e hidráulico, CPVC, PPR, galvanizado, cable, conduit (metálico de pared delgada y gruesa, PVC ligero), manguera, entre otros. La lista completa está en `config_data.json`, en `dic_categoria`.
+Todo lo que creas o editas vive en la **carpeta de datos** (por defecto `TlapaleroApp/data/`, ignorada por git):
 
-No todas las combinaciones existen. Las **restricciones** de `config_data.json` definen qué medidas y subtipos son válidos para cada material, y los **códigos a evitar** permiten excluir códigos puntuales.
+| Archivo | Contenido |
+|---|---|
+| `config.json` | Materiales, subtipos, medidas, restricciones, colores, márgenes, códigos especiales… (mismo formato que `config_data.json` del prototipo) |
+| `tlapalero.db` | Precios (SQLite) e historial de cambios de precio |
+| `respaldos/` | Copias automáticas de `config.json` (máx. 30) |
+| `imagenes/` | Fotos que agregues desde la app (tienen prioridad sobre las del prototipo) |
+| `salidas/` | PDFs generados |
 
-## Menú principal
+* **Guardado automático:** cada cambio se escribe al instante. No existe «guardar y salir» ni «salir sin guardar»; si se cierra la app o se va la luz, lo hecho sigue ahí.
+* **Escritura segura:** `config.json` se escribe a un temporal y se reemplaza atómicamente; si quedara corrupto, se recupera del último respaldo válido.
+* **Si algo sale mal a mitad de una operación**, la configuración vuelve exactamente a como estaba.
+* **Deshacer:** botón «Deshacer cambio» (catálogo, durante la sesión) y «Deshacer último cambio» en Precios (el historial de precios es permanente).
+* **Primera ejecución:** importa `config_data.json` y `precios.json` del prototipo. Las fotos del prototipo se leen donde están (no se copian).
+* **Volver al prototipo:** *Configuración → Datos y respaldos → Exportar al formato del prototipo* (o en consola, «Respaldos y exportación») escribe `config_data.json` y `precios.json` con el formato original, con todos tus cambios.
 
-| Opción | Función |
-|--------|---------|
-| 1 | Generar catálogo de códigos de barras |
-| 2 | Generar cotización |
-| 3 | Generar lista de precios |
-| 4 | Gestionar materiales |
-| 5 | Gestionar subtipos |
-| 6 | Gestionar medidas |
-| 7 | Gestionar restricciones |
-| 8 | Gestionar precios |
-| 9 | Gestionar colores |
-| 10 | Gestionar configuración especial |
-| 11 | Gestionar códigos agregados |
-| 12 | Gestionar códigos a evitar |
-| 13 | Configuración general |
-| 14 | Ver resumen de configuración |
-| 15 | Ver precios cargados |
-| 16 | Guardar y salir |
-| 17 | Salir sin guardar |
+## «Crear» materiales y subtipos: el espacio de códigos ya está reservado
 
-Los cambios a la configuración y a los precios solo se escriben en disco con la opción **16**.
+El esquema de códigos (`material` 1 carácter + `subtipo` 2 + `medida` 1) está **pre-asignado** en la configuración del prototipo: los 36 materiales (0-9, A-Z) y los 1,296 subtipos (00-ZZ) ya existen; los libres son casillas en blanco (`-----`) o materiales marcador (`G-MAT` … `Z-MAT`). Por eso **«crear» = tomar una casilla libre**: la app elige la siguiente automáticamente (o puedes indicar una libre) y rechaza las que ya están en uso. Hoy quedan libres los materiales **G–Z** y unas **246** casillas de subtipo en blanco.
 
-## Estructura del proyecto
+Para que un producto nuevo aparezca en los catálogos necesita: un subtipo, las medidas en que existe, y los materiales donde se usa. La GUI lo pide todo en el mismo diálogo.
+
+## Estructura
 
 ```
-RepoTlapalero/
-├── README.md
-└── BarCodeProyect/
-    ├── catfast.py                 # Programa principal
-    ├── config_data.json           # Configuración: materiales, subtipos, medidas, colores, layout
-    ├── precios.json               # Precios por código
-    ├── codigos.txt                # Todas las combinaciones de códigos posibles
-    ├── codigos_inventario.json    # Detalle de los códigos de inventario
-    ├── codigos_rechazados.txt     # Códigos descartados por las restricciones
-    ├── paleta_colores.json        # Paleta de colores personalizada
-    ├── requisitos.txt             # Dependencias de Python
-    ├── icono.ico
-    └── imagenes/                  # Fotos de productos, por material
+TlapaleroApp/
+├── run_cli.py / run_gui.py
+├── tlapalero/
+│   ├── paths.py                 # rutas y carpeta de datos
+│   ├── app.py                   # Aplicacion: guardado automático, deshacer, generar PDFs
+│   ├── storage/                 # config_store (JSON atómico + respaldos) · price_store (SQLite) · migrar
+│   ├── core/                    # LÓGICA SIN print/input (la comparten consola y GUI)
+│   │   ├── catalogo.py          #   códigos, nombres, medidas, colores, validación
+│   │   ├── gestion.py           #   materiales, subtipos, medidas, restricciones, colores…
+│   │   ├── precios.py           #   propuestas (vista previa) → aplicar → deshacer
+│   │   ├── cotizacion.py        #   cotización individual y masiva (PDF/JSON)
+│   │   ├── barcodes.py · imagenes.py
+│   │   └── pdf/                 #   catálogo · simplificado · lista de precios
+│   ├── cli/                     # menús de consola
+│   └── gui/                     # PySide6 (Catálogo, Precios, Cotizar, Productos, Configuración)
+└── tests/                       # 57 pruebas
 ```
 
-### Clases principales de `catfast.py`
+Regla de oro: `core/` y `storage/` **nunca** importan `cli/` ni `gui/`. Así consola y GUI no pueden desincronizarse.
 
-| Clase | Propósito |
-|-------|-----------|
-| `GeneradorCatalogo` | Catálogo completo con imágenes y cuadrículas |
-| `GeneradorCatalogoSimplificado` | Catálogo con código de barras grande y colores por medida |
-| `GeneradorListaPrecios` | Lista de precios, con o sin precios impresos |
-| `GeneradorCotizacion` | Cotizaciones en PDF |
-| `GestorConfiguracion` | Menú principal y administración de la configuración |
+## Equivalencia con el prototipo
 
-## Archivos de configuración
+| Función del prototipo | Consola | GUI |
+|---|---|---|
+| Catálogo normal / simplificado, lista de precios | Menú 1 y 3 | Catálogo |
+| Cotización individual y masiva (PDF + JSON) | Menú 2 | Cotizar |
+| Materiales, subtipos, medidas, restricciones | Menús 4–7 | Productos |
+| Precios: ver, editar, por %, precio fijo, sin precio, CSV | Menú 8 | Precios |
+| Colores, config. especial, códigos agregados/evitados, general | Menús 9–13 | Configuración |
+| Resumen | Menú 14 | Configuración → Datos |
 
-### `config_data.json`
+Cambios deliberados: guardado automático (en vez de «guardar y salir»), `codigos.txt` ya no hace falta (los códigos válidos se calculan de las restricciones, lo que da exactamente los mismos 1,538 códigos), precios en SQLite, y vista previa + deshacer en los cambios masivos de precios.
 
-Contiene casi toda la lógica configurable:
+## Pruebas
 
-- `dic_categoria`, `dic_categoria_mostrar` y `titulos_pagina_personalizados`: nombres de los materiales.
-- `dic_subcategoria` y `dic_subcategoria_mostrar`: subtipos (tee, codo 90°, cople, etc.).
-- `medidas` y `asignacion_medidas`: sistemas de medidas (pulgadas, PPR, galvanizado, cable, manguera) y qué material usa cuál.
-- `restricciones_material`, `restricciones_subtipo` y `restricciones_material_subtipo`: combinaciones válidas.
-- `codigos_a_evitar`: códigos que se excluyen.
-- `codigos_agregados` y `config_especial_por_subtipo`: productos especiales fuera del esquema normal.
-- `colores`: colores de fondo, texto, encabezado y bordes por material.
-- `fuentes`, `espacios`, `config_barcode` y `config_barcode_subtipo`: tipografía, espaciados y apariencia del código de barras.
-- `tamano_pagina`, `codigos_por_fila`, `codigos_por_columna` y márgenes: diseño de la página.
-- `prefijo_codigo_numerico`: prefijo del código numérico (por defecto `2026`).
-
-### `precios.json`
-
-Un diccionario `código → precio`:
-
-```json
-{
-  "_metadata": { "version": "1.0", "total_codigos": 746496 },
-  "precios": {
-    "0000": 1080.0,
-    "0001": 1700.0,
-    "0003": 0.0
-  }
-}
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests -q
 ```
 
-Un precio de `0.0` significa que el código todavía no tiene precio asignado.
-
-## Imágenes de productos
-
-La carpeta `imagenes/` contiene fotos de los productos organizadas en subcarpetas por material (`COBL`, `COBM`, `COBN`, `PVCS`, `PVCH`, `CPVCA`, `CPVCB`, `PPR`, `GALV`, `CMDEL`, `CMGRS`, `CPLIG`, `CPPES`, `C-REG`, `EXTR`).
-
-Formatos aceptados: `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tiff`. Si una carpeta o imagen no existe, el catálogo se genera igual, solo que sin foto en ese espacio.
-
-## Archivos que genera
-
-Por defecto, en la carpeta desde la que ejecutas el programa:
-
-| Archivo | Descripción |
-|---------|-------------|
-| `catalogo.pdf` / `catalogo_<rango>.pdf` | Catálogo completo o de un rango de materiales |
-| `catalogo_simplificado.pdf` | Catálogo simplificado |
-| `catalogoPrecios.pdf` / `catalogoSinPrecios.pdf` | Lista de precios con o sin precios impresos |
-| `cotizacion.pdf` | Cotización individual |
-| `cotizacion_masiva.pdf` / `.json` | Cotización masiva por material y rango |
-
-Los nombres exactos pueden cambiar según las opciones que elijas, y el programa te pregunta el nombre de salida antes de generar.
+Incluyen **paridad con el prototipo**: los 5 PDFs (catálogo con/sin precios, simplificado, lista con/sin precios) y las 2 cotizaciones, generados con la misma muestra de códigos, tienen las mismas páginas y el mismo texto que los del prototipo (y en la verificación manual, idénticos píxel por píxel), además de pruebas de persistencia, errores, deshacer, consola y GUI (sin pantalla).
 
 ## Limitaciones conocidas
 
-- No hay pruebas automatizadas.
-- Todo el código vive en un solo archivo (`catfast.py`, unas 6,600 líneas) y las tres clases generadoras de PDF comparten mucho código repetido.
-- `requisitos.txt` incluye `pandas` y `openpyxl`, pero `catfast.py` no parece importarlos; `tqdm` se usa de forma opcional y no aparece en la lista.
-- El repositorio incluye muchas imágenes y un `precios.json` grande, lo que lo hace pesado.
-- Es una herramienta de consola: no tiene interfaz gráfica.
+* **Código de barras de subtipo ausente en 34 combinaciones** cuyo texto lleva `¼`, `½` o `¾` (p. ej. «R. BUSH ¾" COBRE M»): Code128 solo admite ASCII. El prototipo tiene el mismo problema; se conservó para no alterar el resultado. Se podría arreglar escribiendo «3/4» en el código de barras.
+* Los tres generadores de PDF conservan el código de dibujo del prototipo (migrado automáticamente) y todavía comparten mucho código repetido; consolidarlos en una sola clase base es el siguiente paso de limpieza.
+* La paridad de PDFs se verificó con una muestra (materiales 0, 3, 7 y A), no con los 1,538 códigos completos.
+* La GUI se probó sin pantalla (capturas y pruebas automáticas); falta probarla a mano en tu WSL.
+* El deshacer del catálogo vale solo durante la sesión actual (los respaldos cubren lo demás).
