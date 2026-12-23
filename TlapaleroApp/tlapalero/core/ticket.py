@@ -1,0 +1,118 @@
+"""Nota de venta en formato ticket para impresoras térmicas.
+
+Los dos anchos de papel más comunes:
+
+* **58 mm** → ~32 caracteres por línea. Cada renglón ocupa dos líneas (descripción / cantidad × precio … importe).
+* **80 mm** → ~48 caracteres por línea. Renglón en columnas (cant · descripción · P.unit · importe).
+
+La misma lista de líneas se usa para el PDF (página del ancho exacto del rollo y alto según el contenido)
+y para el texto plano (``.txt``), que será la base cuando se mande directo a la impresora (ESC/POS).
+No es un comprobante fiscal.
+"""
+from __future__ import annotations
+
+import textwrap
+from datetime import datetime
+from pathlib import Path
+
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas
+
+COLUMNAS = {58: 32, 80: 48}
+FUENTE, FUENTE_NEGRITA, TAM, INTERLINEADO, MARGEN = "Courier", "Courier-Bold", 7.0, 8.6, 3.0 * mm
+
+Linea = tuple[str, bool]            # (texto, negrita)
+
+
+def _centrar(t: str, w: int) -> list[Linea]:
+    return [(l.center(w).rstrip(), False) for l in (textwrap.wrap(t, w) or [""])]
+
+
+def _par(izq: str, der: str, w: int) -> str:
+    izq = izq[: max(w - len(der) - 1, 0)]
+    return izq + " " * max(w - len(izq) - len(der), 1) + der
+
+
+def _dinero(x: float) -> str:
+    return f"${x:,.2f}"
+
+
+def _qty(n) -> str:
+    return f"{n:g}" if isinstance(n, float) else str(n)
+
+
+def lineas_ticket(venta, negocio: dict, ancho_mm: int = 80) -> list[Linea]:
+    if ancho_mm not in COLUMNAS:
+        raise ValueError("El ancho del ticket es 58 u 80 (mm)")
+    w = COLUMNAS[ancho_mm]
+    sep, sep2 = "-" * w, "=" * w
+    out: list[Linea] = []
+    out += [(l, True) for l, _ in _centrar((negocio.get("nombre") or "TLAPALERIA").upper(), w)]
+    for dato in (negocio.get("direccion"), negocio.get("telefono") and f"Tel. {negocio['telefono']}",
+                 negocio.get("rfc") and f"RFC {negocio['rfc']}"):
+        if dato:
+            out += _centrar(dato, w)
+    out += [(sep2, False)] + [(l, True) for l, _ in _centrar("NOTA DE VENTA", w)]
+    if not venta.activa:
+        out += [(l, True) for l, _ in _centrar("*** CANCELADA ***", w)]
+    try:
+        fecha = datetime.strptime(venta.fecha, "%Y-%m-%d %H:%M:%S").strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        fecha = venta.fecha
+    out.append((_par(f"Folio: {venta.folio_texto}", fecha, w) if ancho_mm == 80 else f"Folio: {venta.folio_texto}", False))
+    if ancho_mm == 58:
+        out.append((fecha, False))
+    if venta.cliente:
+        out += [(l, False) for l in textwrap.wrap(f"Cliente: {venta.cliente}", w)]
+    out += [(f"Pago: {venta.pago}", False), (sep, False)]
+
+    if ancho_mm == 80:
+        w_desc = w - 4 - 1 - 1 - 9 - 1 - 10                      # 22
+        out.append((f"{'CANT':<4} {'DESCRIPCION':<{w_desc}} {'P.UNIT':>9} {'IMPORTE':>10}", True))
+        for it in venta.items:
+            partes = textwrap.wrap(it["descripcion"], w_desc) or [""]
+            out.append((f"{_qty(it['cantidad']):>4} {partes[0]:<{w_desc}} {_dinero(it['precio']):>9} "
+                        f"{_dinero(it['subtotal']):>10}", False))
+            out += [(f"{'':4} {p}", False) for p in partes[1:]]
+    else:
+        for it in venta.items:
+            out += [(p, False) for p in (textwrap.wrap(it["descripcion"], w) or [""])]
+            out.append((_par(f"{_qty(it['cantidad'])} x {_dinero(it['precio'])}", _dinero(it["subtotal"]), w), False))
+    out.append((sep, False))
+
+    piezas = sum(it["cantidad"] for it in venta.items)
+    out.append((f"{len(venta.items)} renglon(es), {_qty(piezas)} pieza(s)", False))
+    tasa = float(negocio.get("iva_tasa") or 0)
+    if tasa > 0:
+        base = round(venta.total / (1 + tasa), 2)
+        out.append((_par("Subtotal", _dinero(base), w), False))
+        out.append((_par(f"IVA {tasa * 100:g}% (incl.)", _dinero(round(venta.total - base, 2)), w), False))
+    out.append((_par("TOTAL", _dinero(venta.total), w), True))
+    out.append((sep2, False))
+    if venta.tipo == "factura" and venta.cliente_fiscal:
+        out += [(l, True) for l, _ in _centrar("FACTURA SOLICITADA", w)]
+        out += _centrar(f"RFC {venta.cliente_fiscal.get('rfc', '')}", w)
+        out += _centrar("Este ticket no es la factura", w)
+    else:
+        out += _centrar("Ticket no valido como factura", w)
+    out += _centrar("Gracias por su compra", w)
+    out += [("", False)] * 3                                         # margen para el corte
+    return out
+
+
+def generar_ticket(venta, ruta: str, negocio: dict, ancho_mm: int = 80, formato: str = "pdf") -> str:
+    lineas = lineas_ticket(venta, negocio, ancho_mm)
+    Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+    if formato == "txt":
+        Path(ruta).write_text("\n".join(t for t, _ in lineas) + "\n", encoding="utf-8")
+        return ruta
+    ancho = ancho_mm * mm
+    alto = len(lineas) * INTERLINEADO + 2 * MARGEN
+    pdf = canvas.Canvas(ruta, pagesize=(ancho, alto))
+    y = alto - MARGEN - TAM
+    for texto, negrita in lineas:
+        pdf.setFont(FUENTE_NEGRITA if negrita else FUENTE, TAM)
+        pdf.drawString(MARGEN, y, texto)
+        y -= INTERLINEADO
+    pdf.save()
+    return ruta

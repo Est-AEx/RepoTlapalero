@@ -81,8 +81,13 @@ class ServicioInventario:
 
     @minimo_global.setter
     def minimo_global(self, valor: int) -> None:
-        self.db.set_meta("minimo_global", str(_entero(valor, "El mínimo global", 0)))
-        self.reevaluar_todo()
+        self.fijar_minimo_global(valor)
+
+    def fijar_minimo_global(self, valor: int) -> None:
+        """Define el mínimo que usan los productos sin mínimo propio y reevalúa todo el inventario."""
+        with self.db.transaccion():
+            self.db.set_meta("minimo_global", str(_entero(valor, "El mínimo global", 0)))
+            self.reevaluar_todo()
 
     def _minimo_efectivo(self, fila) -> int:
         return fila["minimo"] if fila["minimo"] is not None else self.minimo_global

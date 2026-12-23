@@ -1,0 +1,482 @@
+================================================================================
+BITACORA DE TlapaleroApp
+================================================================================
+Se actualiza en cada entrega. Cada entrada dice: QUE SE PIDIO, QUE SE HIZO,
+QUE SE PROBO, QUE SE ENTREGO, QUE SE DESCUBRIO y QUE QUEDA PENDIENTE.
+Fechas en formato AAAA-MM-DD. Las entradas 001 y 002 se registraron
+retroactivamente al crear esta bitacora (entrada 003).
+
+INDICE
+  001  Revision del repo y base de pruebas
+  002  Inventario con alertas, pedidos, ventas y nota de venta
+  003  Carteras, intercambio, ticket 58/80 mm, Publico general / Facturas,
+       exportacion para facturar y DISEÑO multiusuario / nube
+  004  Fase 1 del diseño: usuarios, login, root y auditoria; recuperacion de
+       emergencia; medicion de rendimiento (¿C?)
+  --   DISEÑO: multiusuario, usuario root, auditoria y nube (detalle)
+  --   Pendientes y preguntas abiertas
+
+
+--------------------------------------------------------------------------------
+ENTRADA 001 · 2026-12-21 · Revision del repo y base de pruebas
+--------------------------------------------------------------------------------
+PEDIDO
+  Revisar el repo RepoTlapalero y empezar a trabajar sobre el.
+HECHO
+  - Se clono el repo y se leyo el codigo real (la primera lectura por web solo
+    mostraba una copia vieja con BarCodeProyect y un README de una linea).
+  - Se dejo una base de pruebas confiable (ver DESCUBIERTO).
+PROBADO
+  - Suite completa antes y despues de tocar nada.
+DESCUBIERTO
+  - La carpeta BarCodeProyect (el prototipo) ya no esta en el repo: 9 pruebas
+    fallaban por eso, no por bugs (precios en 0, etc.).
+  - Una prueba de GUI fallida dejaba un dialogo modal abierto y la suite
+    parecia "colgada".
+  - TlapaleroApp/data/ SI esta subida a git (297 archivos, incluida la base
+    de precios) aunque el README decia que se ignoraba.
+  - El README decia "57 pruebas"; ya no era cierto.
+  - Ya existia core/pdf/base.py: la consolidacion de los 3 generadores de PDF
+    esta a medias, no sin empezar.
+CAMBIOS
+  - tests/conftest.py: si no hay prototipo, las pruebas siembran los precios
+    desde data/tlapalero.db. Las pruebas de paridad con los PDFs del
+    prototipo se saltan solas (@sin_prototipo).
+
+
+--------------------------------------------------------------------------------
+ENTRADA 002 · 2026-12-21 · Inventario, alertas, pedidos, ventas, nota de venta
+--------------------------------------------------------------------------------
+PEDIDO
+  Inventario con alertas por umbral minimo y lista de pedidos, ventas y
+  facturas (el usuario dejo el orden a criterio).
+HECHO
+  - storage/negocio_store.py: SQLite aparte (data/negocio.db) con
+    transacciones (todo o nada).
+  - core/inventario.py: existencias, minimo por producto o global, estados
+    agotado / por agotarse / ok, lista de pedidos automatica (cantidad
+    sugerida = llegar al doble del minimo, editable), recibir mercancia,
+    exportar pedidos a CSV, historial de movimientos.
+    Regla: solo se controlan los productos dados de alta.
+  - core/ventas.py: venta con el mismo carrito que Cotizar; confirmar es
+    atomico (folio + renglones + descuento de existencias); precios congelados;
+    cancelar regresa piezas; resumen (total, ticket promedio, mas vendidos).
+  - core/factura.py: PDF tamaño carta (comprobante interno, NO CFDI).
+  - Consola: menus 17 (inventario) y 18 (ventas).
+  - GUI: paginas Ventas e Inventario y la "ventanita" de alerta (con boton
+    para ir a la lista de pedidos).
+PROBADO
+  - Pruebas de logica (alertas, negativos, rollback real de transaccion,
+    persistencia, folios consecutivos), de consola con teclado simulado y de
+    GUI sin pantalla; capturas de pantalla revisadas a ojo.
+ENTREGADO
+  - inventario-ventas-facturas.patch y TlapaleroApp_actualizado.zip.
+DESCUBIERTO / DECISIONES
+  - La GUI solo se ha probado sin pantalla; falta probarla a mano en WSL.
+  - "Factura" en esta entrada era una nota interna; en la entrada 003 se
+    renombro a "Nota de venta" para no confundirla con una factura fiscal.
+
+
+--------------------------------------------------------------------------------
+ENTRADA 003 · 2026-12-21 · Carteras, intercambio, tickets, facturacion, diseño
+--------------------------------------------------------------------------------
+PEDIDO (resumen fiel de lo que pidio el usuario)
+  1. Cartera de clientes y cartera de proveedores.
+  2. Poder EXPORTAR e IMPORTAR basicamente cualquier configuracion, cartera,
+     inventario o cosa que se vaya haciendo.
+  3. Nota de venta en formato TICKET para los dos formatos de ticket mas
+     usuales (despues se profundiza).
+  4. Llevar esta bitacora (.txt) con cada actualizacion.
+  5. A futuro: que funcione en la nube (servidor rentado o computadora propia),
+     varias instancias a la vez sobre una base de datos general con respaldos
+     periodicos, login usuario/contraseña; todos los usuarios con todas las
+     funciones, pero registrando que hizo cada uno; usuario ROOT unico con
+     acceso a todo, incluido ver quien hizo que y cuando. -> por ahora solo
+     PENSAR el diseño y dejarlo escrito aqui.
+  6. Ventas divididas en "Publico general" (sin factura) y "Facturas" (con
+     factura). La app NO emite CFDI pero ayuda: las facturas y la venta total
+     de publico general aun no facturada se exportan en varios formatos para
+     facturar en otra app.
+
+HECHO
+  Carteras (core/carteras.py)
+  - Clientes con datos fiscales (RFC, razon social, regimen, uso CFDI, CP
+    fiscal) y proveedores (contacto, condiciones de pago).
+  - Validacion de formato de RFC (NO consulta al SAT), correo y CP; RFC unico
+    entre activos (los genericos XAXX/XEXX pueden repetirse).
+  - Nada se borra: se desactiva/reactiva.
+  - Importar/exportar .csv, .xlsx y .json; acepta encabezados con acentos o
+    sinonimos (cp, correo, razon...), CSV de Excel en cp1252 y separador ; o
+    tab; reconoce registros existentes por RFC o nombre; reporta errores por
+    fila; modo simulacion (no escribe).
+  Intercambio (core/intercambio.py)
+  - Paquete .zip (manifest + un JSON por seccion): config, precios,
+    inventario, pedidos, clientes, proveedores, negocio, ventas.
+  - Antes de importar se guarda solo un respaldo (respaldos/antes_de_importar_*)
+    y se puede simular. Config reemplazada es deshacible; precios con
+    historial; las VENTAS solo se importan en una base sin ventas (y
+    conservan folios y cortes).
+  Ticket (core/ticket.py)
+  - 58 mm (~32 caracteres, renglon en 2 lineas) y 80 mm (~48 caracteres,
+    columnas cant/descripcion/P.unit/importe). PDF del ancho exacto del rollo
+    o texto plano (.txt). Muestra IVA si esta configurado, leyenda "FACTURA
+    SOLICITADA" con RFC cuando aplica, y "CANCELADA" si aplica.
+  Ventas: Publico general / Facturas (core/ventas.py, core/facturacion.py)
+  - Cada venta es de tipo 'publico' o 'factura'. Con factura se exige un
+    cliente con RFC, razon social y CP fiscal; los datos fiscales se CONGELAN
+    en la venta (cambiar al cliente despues no altera ventas pasadas).
+  - Exportar FACTURAS: un renglon por concepto, con datos del receptor, forma
+    de pago, importes sin IVA / IVA / total y bandera datos_completos.
+  - Exportar PUBLICO GENERAL: resumen del periodo, por dia, por forma de pago y
+    por venta, con el receptor generico sugerido. Al registrar el "corte" esas
+    ventas ya no vuelven a salir; el corte se puede deshacer.
+  - Formatos: xlsx (varias hojas), csv (un archivo por hoja) y json.
+  - No se puede cancelar una venta ya exportada para facturar, salvo forzar
+    (la consola y la GUI lo piden expresamente).
+  - Base de datos: migracion automatica a esquema 2 (agrega columnas a ventas
+    y tablas clientes, proveedores, cortes) sin perder datos.
+  - "Factura PDF carta" se renombro a "Nota de venta PDF" (factura_pdf sigue
+    como alias).
+  Interfaz
+  - Consola: 18 Ventas (nuevo: ¿pide factura?, ticket, exportar para
+    facturar), 19 Clientes, 20 Proveedores, 21 Exportar/importar paquete.
+  - GUI: Ventas con pestañas Nueva venta / Publico general / Facturas;
+    paginas Carteras e Intercambio; "Datos del negocio" (ahora con CP y ancho
+    de ticket por defecto).
+
+PROBADO
+  - 133 pruebas pasan, 7 se saltan (paridad con el prototipo que ya no existe).
+  - Migracion probada contra una base "vieja" creada a mano.
+  - Ida y vuelta de carteras en csv/xlsx/json; importacion con errores,
+    repetidos, simulacion y CSV en cp1252.
+  - Paquete completo restaurado en una base vacia (incluye que lo ya cortado
+    siga "ya facturado" y que el folio siga consecutivo).
+  - Tickets: ninguna linea excede 32/48 columnas; PDF con el ancho exacto del
+    rollo; capturas revisadas a ojo (ambos anchos).
+  - Un fallo a media venta revierte todo (inventario y folio).
+  - Capturas de GUI sin pantalla; NO probado a mano en WSL ni impreso en una
+    impresora termica real.
+
+ENTREGADO
+  - Parche incremental (cambios desde la entrega 002), zip completo de
+    TlapaleroApp (sin data/) y esta BITACORA.txt.
+
+DESCUBIERTO / LIMITES CONOCIDOS (importante)
+  - IVA: se asume que los precios YA incluyen IVA y la tasa es unica para todo
+    el negocio (hoy por defecto 0 = sin desglose; la exportacion advierte).
+    No existen productos exentos o tasa 0 por separado. Antes de timbrar hay
+    que definir esto con el contador.
+  - Redondeo: los importes por renglon se redondean a centavos; la suma de
+    renglones puede diferir 1 centavo del total de la venta.
+  - Claves SAT: forma de pago, metodo (PUE), unidad (H87), y el receptor
+    generico (XAXX010101000 / PUBLICO EN GENERAL / regimen 616 / uso S01) son
+    SUGERENCIAS basadas en lo que conozco de CFDI 4.0; las reglas fiscales
+    cambian, asi que deben validarse con el contador o la app de facturacion.
+    La clave de producto/servicio por articulo NO existe aun (columna vacia).
+  - "tarjeta" se sugiere como 04 (credito); si fue debito corresponde 28.
+  - Ticket: es PDF/texto. Imprimir directo a una termica (ESC/POS: corte,
+    cajon, logo, codigos de barras, acentos en cp437/cp850) esta pendiente.
+  - Las ventas guardan el nombre del cliente aparte; si se desactiva un
+    cliente sus ventas viejas siguen intactas.
+  - Los paquetes NO incluyen imagenes ni el historial de movimientos de
+    inventario.
+  - Un solo usuario / una sola instancia por ahora (SQLite local).
+
+PENDIENTE INMEDIATO
+  - Probar la GUI a mano en WSL y un ticket en impresora real (58 y 80).
+  - Confirmar el flujo fiscal con el contador (ver preguntas abiertas).
+  - Seguir con: usuarios + auditoria locales (fase 1 del diseño), empaquetado
+    PyInstaller (desde Windows), unificar generadores de PDF, medir
+    rendimiento antes de pensar en C.
+
+
+--------------------------------------------------------------------------------
+ENTRADA 004 · 2026-12-22 · Usuarios, login, root y auditoria (fase 1) + rendimiento
+--------------------------------------------------------------------------------
+PEDIDO
+  "Continua con lo demas": seguir con lo pendiente. Se hizo lo que habia
+  quedado propuesto como siguiente paso (F1 del diseño) y se midio el
+  rendimiento antes de pensar en C.
+HECHO
+  Usuarios y sesion (core/usuarios.py)
+  - Contraseñas con scrypt (libreria estandar, sal aleatoria por usuario);
+    nunca se guardan ni se registran en claro. Minimo 8 caracteres.
+  - Mientras NO haya usuarios, el programa funciona como siempre (modo abierto).
+    Al crear el usuario ROOT se activa el modo multiusuario: hace falta login.
+  - Un solo root (lo garantiza un indice unico de la base). Los demas
+    usuarios tienen todas las funciones de trabajo.
+  - El root crea usuarios con contraseña temporal: deben cambiarla en su
+    primer acceso (no pueden trabajar hasta hacerlo). El root puede
+    restablecer contraseñas, activar y desactivar usuarios (no al root).
+  - Bloqueo de 5 minutos tras 5 intentos fallidos; el mensaje de error es el
+    mismo exista o no el usuario; un acierto reinicia los intentos.
+  Auditoria (core/auditoria.py)
+  - Tabla de solo-agregar con: fecha UTC, usuario, instancia (id de esta
+    instalacion), accion, entidad, id, antes, despues y detalle.
+  - Cadena de hashes: cada fila incluye el hash de la anterior; modificar o
+    borrar una fila vieja se detecta con "Verificar integridad".
+  - Se registra TODO lo que modifica datos: inventario y pedidos, ventas
+    (confirmar/cancelar), datos del negocio, clientes y proveedores (con
+    antes/despues), precios, cambios al catalogo/configuracion, exportaciones
+    para facturar y cortes, importar/exportar paquetes, y los eventos de
+    acceso (login correcto, fallido, bloqueado, cierre de sesion).
+  - El registro se escribe en la MISMA transaccion que el cambio: si falla la
+    operacion no queda registro; si falla el registro, se revierte el cambio.
+  - Importaciones masivas dejan UN registro resumen (no miles de filas).
+  - Las contraseñas no aparecen jamas en la auditoria (hay prueba).
+  Permisos (propuesta de la entrada 003, ahora aplicada; ajustable en
+  core/auditoria.py -> INSTRUMENTADOS)
+  - Solo ROOT: crear/ver/administrar usuarios; ver, verificar y exportar la
+    auditoria; importar paquetes completos (simular es libre); forzar la
+    cancelacion de una venta ya exportada para facturar; deshacer cortes y
+    desmarcar facturas exportadas; restaurar respaldos de configuracion.
+  - Todos los usuarios: el resto (catalogo, precios, ventas, inventario,
+    pedidos, carteras, importar/exportar carteras, tickets, exportar para
+    facturar).
+  Interfaz
+  - Consola: login al arrancar (contraseña oculta), menu 22 "Usuarios y
+    seguridad" (activar usuarios, quien soy, cambiar contraseña, cerrar
+    sesion; si eres root: usuarios, ver/verificar/exportar auditoria).
+  - GUI: ventana de inicio de sesion, cambio obligatorio de contraseña,
+    pagina "Usuarios" y pagina "Auditoria" (oculta para quien no es root,
+    con filtros y detalle antes/despues), usuario visible en la barra de
+    estado y "Cerrar sesion".
+  Recuperacion de emergencia
+  - python run_cli.py restablecer-root : cambia la contraseña del root, solo
+    desde la computadora del negocio, pide escribir RESTABLECER, quita el
+    bloqueo, obliga a elegir una nueva y queda en la auditoria como
+    "(consola local)". Sin esto, olvidar la clave del root dejaba al dueño sin
+    acceso a usuarios y auditoria.
+  Base de datos
+  - Migracion automatica a esquema 3 (tablas usuarios y auditoria).
+  - inventario.fijar_minimo_global(): metodo auditable (la propiedad
+    minimo_global sigue existiendo y lo usa).
+PROBADO
+  - 178 pruebas pasan, 7 se saltan (paridad con el prototipo inexistente).
+  - Se verifico que las pruebas NO son vacias: al desactivar a proposito la
+    verificacion de permisos fallan 4 pruebas; al romper el encadenado de
+    hashes fallan 2.
+  - Cubierto: hash/verificacion, validaciones, unico root (tambien por SQL),
+    login/bloqueo/reinicio de intentos, usuario desactivado, cambio
+    obligatorio de clave, sin sesion no se modifica nada, permisos por rol,
+    auditoria de quien/que/antes/despues, que un fallo no se audite, que un
+    fallo de auditoria revierta el cambio, que las claves no se filtren, que
+    se detecte una fila alterada y una borrada, filtros y exportacion,
+    recuperacion del root, flujos de consola y de GUI (sin pantalla).
+  - Capturas de la GUI revisadas a ojo.
+  - NO probado a mano en WSL, ni con varias personas reales.
+ENTREGADO
+  - Parche incremental, zip completo de TlapaleroApp y esta bitacora.
+DESCUBIERTO / LIMITES (importantes, leer)
+  - ESTO NO ES UNA BARRERA DE SEGURIDAD TODAVIA. Los permisos los aplica la
+    propia aplicacion. Quien pueda abrir negocio.db (o config.json) con otra
+    herramienta puede leer o cambiar datos. La proteccion real llega con el
+    servidor (fases F2-F3). La auditoria encadenada SI detecta que se alteren
+    sus filas, pero no impide que alguien con acceso a los archivos
+    reescriba toda la cadena desde cero.
+  - El comando "python run_cli.py generar ..." (PDFs sin menu) NO pide login:
+    solo lee el catalogo. Lo mismo la lectura de listados por codigo.
+  - Las lecturas (consultas, listados) no se auditan; si las exportaciones y
+    los accesos.
+  - El catalogo (config.json) y los precios viven en archivos/bases aparte:
+    su cambio y su registro de auditoria NO son una unica transaccion (el
+    cambio se guarda primero y luego se registra). En el servidor (F2)
+    config.json pasa a una tabla de la misma base.
+  - En modo multiusuario el "Deshacer cambio" del catalogo sigue siendo por
+    sesion de este programa (no "mis cambios" de cada usuario todavia).
+  - El historial de movimientos de inventario y de precios sigue en sus
+    tablas propias (ademas de la auditoria).
+  - Los permisos "solo root" son la PROPUESTA; el usuario aun no confirmo la
+    matriz (ver preguntas abiertas del DISEÑO, seccion 11).
+RENDIMIENTO (medido con cProfile, 1538 codigos)
+  - Lista de precios de todo el catalogo : 1.7 s   (~900 codigos/s)
+  - Catalogo simplificado, todo           : 19 s    (~80 codigos/s)
+  - Catalogo normal, material 3 (57 cod.) : 1.7 s
+  - Catalogo normal, TODO (54 MB)         : 50 s    (~31 codigos/s)
+  - Donde se va el tiempo: ~40-45 % generando cada imagen de codigo de barras
+    (python-barcode + Pillow) y ~45 % en reportlab convirtiendo esas
+    imagenes (makeRawImage). Ambos ya son codigo compilado en su mayor parte.
+  - CONCLUSION: reescribir el codigo propio en C NO acelera nada relevante.
+    50 s para el catalogo completo es aceptable (la GUI lo hace en segundo
+    plano con barra de progreso). Si algun dia estorba: (1) cache en disco de
+    las imagenes de codigo de barras entre ejecuciones (los codigos no
+    cambian; ahorraria ~40 %), (2) imagenes de barras en 1 bit para que
+    reportlab convierta menos datos. Ninguna de las dos se hizo porque no hay
+    pruebas de paridad contra el prototipo y el riesgo no compensa hoy.
+
+
+================================================================================
+DISEÑO: multiusuario, usuario root, auditoria y nube  (SOLO DISEÑO, NO HECHO)
+================================================================================
+Objetivo: varias personas trabajando a la vez, cada una en su instancia del
+programa, sobre una base de datos comun; con usuario y contraseña; todos con
+las mismas funciones, pero sabiendo quien hizo que; un root que ve todo.
+
+1. PROBLEMA CENTRAL
+   Hoy los datos viven en archivos locales (SQLite + config.json). SQLite es
+   excelente para UN usuario en una PC, pero varias PCs escribiendo el mismo
+   archivo por red se corrompen. Hay que mover la fuente de verdad a un
+   SERVIDOR y que las instancias hablen con el.
+
+2. OPCIONES CONSIDERADAS
+   A) Servidor de aplicacion (API) + PostgreSQL; las apps (GUI/consola) son
+      clientes que llaman a la API por HTTPS.  <-- RECOMENDADA
+      + reglas de negocio en un solo lugar (inventario, folios, permisos)
+      + la base de datos NO queda expuesta a internet
+      + la auditoria no se puede saltar desde un cliente modificado
+      - mas piezas que mantener
+   B) Cada instancia se conecta directo a PostgreSQL.
+      + mas rapido de construir
+      - la base queda expuesta; los permisos y la auditoria dependen del
+        cliente (cualquiera con la contraseña de la BD se las salta)
+   C) App web en lugar de escritorio.
+      + nada que instalar
+      - reescribir toda la interfaz
+   Decision propuesta: A. Ventaja grande: core/ ya no hace print/input y no
+   conoce cli/ ni gui/, asi que core/ + storage/ se convierten en el servidor
+   casi tal cual; cli/ y gui/ pasan a ser clientes.
+
+3. RECOMENDACION PARA EL PRIMER DESPLIEGUE
+   Montar el servidor en una PC DENTRO de la tlapaleria (red local) antes que
+   en un servidor rentado. Es el mismo codigo; si se cae internet se sigue
+   vendiendo, que es el riesgo real de un negocio de mostrador. La nube
+   rentada se agrega despues. Aun asi, conviene un MODO OFFLINE minimo
+   (cola de ventas locales que se sincroniza) si algun dia se quiere depender
+   de internet.
+
+4. USUARIOS Y ROLES
+   - Tabla usuarios: id, usuario, hash de contraseña (argon2id o scrypt; NUNCA
+     texto plano), rol, activo, creado, ultimo_acceso, intentos_fallidos,
+     bloqueado_hasta, debe_cambiar_clave.
+   - Roles: 'root' (uno) y 'usuario' (todos los demas).
+   - NO se entrega ninguna contraseña por defecto: el root se crea en el
+     primer arranque eligiendo contraseña.
+   - Sesiones: token con caducidad (el cliente lo guarda en memoria, no la
+     contraseña); cerrar sesion lo invalida; bloqueo temporal tras N intentos.
+   - Todo por HTTPS (con la contraseña viajando, es obligatorio).
+   Matriz de permisos PROPUESTA (a confirmar con el usuario):
+     Todos los usuarios : catalogo, precios, cotizar, ventas, cancelar ventas
+                          (no exportadas), inventario, pedidos, carteras,
+                          tickets/notas, exportar para facturar, importar/
+                          exportar de carteras.
+     Solo root          : crear/desactivar usuarios y restablecer claves;
+                          ver la bitacora de auditoria; respaldos y
+                          restauracion; importar paquetes completos;
+                          forzar cancelacion de ventas ya exportadas;
+                          deshacer cortes; configuracion del servidor.
+
+5. AUDITORIA (quien hizo que y cuando)
+   - Tabla auditoria (solo se agrega, nunca se edita ni se borra):
+     id, fecha_utc, usuario_id, usuario, instancia, accion, entidad,
+     entidad_id, antes (JSON), despues (JSON), detalle.
+   - Punto de enganche: TODA modificacion ya pasa por los servicios
+     (inventario, ventas, carteras, precios, gestion, intercambio,
+     facturacion). La entrada de auditoria se escribe DENTRO de la misma
+     transaccion que el cambio: o quedan ambos o ninguno.
+   - Se registran: ventas (crear/cancelar/forzar), movimientos de inventario,
+     cambios de precios (ya hay historial), altas/cambios/desactivaciones de
+     clientes y proveedores, importaciones y exportaciones, cortes y
+     exportaciones para facturar, cambios de configuracion/catalogo, inicios
+     de sesion (exitosos y fallidos), cambios de usuarios.
+   - Resistencia a manipulacion: cada fila guarda un hash que incluye el hash
+     de la anterior (cadena); permisos de BD sin UPDATE/DELETE sobre esa tabla.
+   - Vista del root: filtrar por usuario, fecha, accion y entidad; exportar.
+   - Extras que se podrian agregar luego: caja (apertura/cierre por usuario),
+     descuentos/devoluciones con autorizacion, alertas de actividad rara.
+
+6. CAMBIOS TECNICOS NECESARIOS (por que no es solo "cambiar la BD")
+   - Concurrencia del inventario: el descuento debe ser atomico en la BD
+     (UPDATE ... SET existencia = existencia - n dentro de una transaccion con
+     bloqueo de fila), no "leer, calcular, escribir" en el cliente.
+   - Folios: secuencia de la BD (ya es autoincremental); con varias cajas
+     considerar prefijo por caja/sucursal.
+   - Ediciones simultaneas: columna de version en filas editables (precios,
+     clientes, config) para detectar "alguien mas lo cambio" y avisar.
+   - config.json (catalogo) pasa a una tabla con version: dos personas no
+     pueden pisarse el archivo.
+   - Imagenes de productos y PDFs: carpeta compartida del servidor o
+     almacenamiento de objetos; los PDF se generan al pedirlos.
+   - "Deshacer" de sesion (catalogo): hoy es por instancia; en multiusuario
+     pasa a "deshacer MI ultimo cambio" respaldado por la auditoria.
+   - Hora: todo en UTC en la BD; mostrar en hora local.
+
+7. RESPALDOS (obligatorios)
+   - PostgreSQL: copia completa diaria (pg_dump) + archivado continuo (WAL)
+     para poder volver a un minuto concreto; conservar N dias/semanas/meses.
+   - Copia FUERA del servidor (otro equipo o almacenamiento externo) y
+     cifrada.
+   - Un respaldo que no se ha restaurado no es un respaldo: hacer una
+     restauracion de prueba periodica.
+   - El paquete .zip de intercambio (entrada 003) sirve como respaldo
+     LOGICO complementario y para migrar entre PCs.
+   - Solo root dispara/ve respaldos desde la app; el programado corre en el
+     servidor (cron/systemd).
+
+8. DESPLIEGUE
+   - Servidor rentado (VPS Linux) o PC propia: contenedores (Docker Compose):
+     PostgreSQL + API + proxy inverso con HTTPS (Caddy/Nginx + Let's Encrypt).
+   - PC propia sin abrir puertos al mundo: red privada (WireGuard/Tailscale)
+     para que las sucursales/PCs remotas lleguen al servidor.
+   - Monitoreo basico: espacio en disco, respaldo exitoso, servicio vivo.
+   - Datos personales (RFC, correos de clientes): revisar con el contador/
+     abogado las obligaciones de aviso de privacidad aplicables.
+
+9. SEGURIDAD (minimos)
+   Hash de contraseñas fuerte, bloqueo por intentos, HTTPS, BD no expuesta,
+   usuario de BD con minimos privilegios, secretos fuera del codigo, tokens
+   con caducidad, validacion de entradas en el servidor, respaldos cifrados,
+   auditoria inmutable, actualizaciones del sistema.
+
+10. RUTA POR FASES (cada fase deja el programa usable)
+   F0 (HECHA)  nucleo separado de la interfaz; carteras, inventario, ventas,
+               exportacion/importacion de paquetes.
+   F1 (HECHA, entrada 004)  usuarios + login + rol root + AUDITORIA, todavia
+               en SQLite y una sola instancia. Prueba el modelo de permisos y
+               de auditoria sin tocar la infraestructura.
+   F2          capa de almacenamiento intercambiable (interfaces) con
+               implementaciones SQLite y PostgreSQL; config.json -> tabla;
+               columnas de version; concurrencia de inventario.
+   F3          servidor API (autenticacion, permisos, auditoria en el servidor).
+   F4          clientes GUI/consola hablando con la API (+ modo offline si se
+               decide).
+   F5          despliegue, HTTPS, respaldos automaticos, restauracion probada,
+               monitoreo.
+   F6          paneles de root: usuarios, auditoria, respaldos.
+
+11. PREGUNTAS ABIERTAS PARA EL USUARIO
+   a) ¿Cuantas personas/cajas trabajaran a la vez, y en una o varias
+      sucursales?
+   b) ¿Debe poder venderse si se cae internet? (decide si hace falta modo
+      offline).
+   c) ¿Primero servidor en la tlapaleria (PC propia) o directo a la nube
+      rentada?
+   d) Matriz de permisos: ¿esta bien la propuesta del punto 4, o hay algo mas
+      que solo deba hacer el root (p. ej. cambiar precios, dar de baja
+      productos, cancelar ventas)?
+   e) ¿Mas de un usuario con rol administrador, o realmente uno solo (root)?
+   f) ¿Cuanto tiempo se debe conservar la bitacora de auditoria?
+   g) ¿Quieres corte de caja por usuario/turno?
+
+
+================================================================================
+PENDIENTES Y PREGUNTAS ABIERTAS (vivo)
+================================================================================
+  [ ] Probar GUI a mano en WSL (Ventas, Inventario, Carteras, Intercambio).
+  [ ] Probar tickets en impresora termica real 58 y 80 mm.
+  [ ] Definir con el contador: IVA por producto, clave SAT por articulo,
+      forma de pago tarjeta credito/debito, uso de CFDI/regimen por defecto,
+      y como se hara la factura global de publico general.
+  [ ] Decidir las preguntas del DISEÑO (seccion 11).
+  [x] F1: usuarios + login + root + auditoria (entrada 004).
+  [ ] Confirmar la matriz de permisos "solo root" (seccion 11, pregunta d).
+  [ ] Probar el login, el cambio de clave y "restablecer-root" a mano en WSL.
+  [ ] F2: capa de almacenamiento intercambiable (SQLite / PostgreSQL),
+      config.json -> tabla, columnas de version, concurrencia de inventario.
+  [ ] Impresion directa ESC/POS (corte de papel, logo, codigo de barras).
+  [ ] Unificar generadores de PDF en una clase base.
+  [ ] Empaquetar con PyInstaller (desde Windows).
+  [x] Medir rendimiento: reescribir en C no ayuda (ver entrada 004).
+  [ ] (Opcional) cache en disco de imagenes de codigo de barras (~40 % menos).
+  [ ] Sacar data/ de git: git rm -r --cached TlapaleroApp/data
+  [ ] Productos con IVA exento / tasa 0; devoluciones parciales;
+      compras a proveedores (hoy solo "recibir pedido").

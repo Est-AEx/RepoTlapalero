@@ -8,6 +8,10 @@ class Salida(Exception):
     """El usuario pidió volver/salir del menú actual."""
 
 
+class SalirTodo(Exception):
+    """Cierra toda la aplicación de consola (por ejemplo, al cerrar sesión)."""
+
+
 class Consola:
     def __init__(self, entrada: Callable[[str], str] = input, salida: Callable[[str], None] = print):
         self._in = entrada
@@ -30,6 +34,16 @@ class Consola:
             if resp or not obligatorio:
                 return resp
             self.decir("   Este dato es obligatorio.")
+
+    def clave(self, texto: str) -> str:
+        """Pide una contraseña sin mostrarla (en pruebas, con teclado simulado, se lee como texto normal)."""
+        if self._in is input:
+            import getpass
+            try:
+                return getpass.getpass(f"{texto}: ")
+            except EOFError:
+                raise Salida()
+        return self.preguntar(texto)
 
     def numero(self, texto: str, defecto: Optional[float] = None, minimo: Optional[float] = None,
                entero: bool = False) -> float:

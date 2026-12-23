@@ -6,7 +6,10 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem
 
 from .pages.ajustes import PaginaAjustes
 from .pages.catalogo import PaginaCatalogo
+from .pages.carteras import PaginaCarteras
 from .pages.cotizar import PaginaCotizar
+from .pages.intercambio import PaginaIntercambio
+from .pages.usuarios import PaginaAuditoria, PaginaUsuarios
 from .pages.inventario import PaginaInventario
 from .pages.precios import PaginaPrecios
 from .pages.productos import PaginaProductos
@@ -62,8 +65,8 @@ class VentanaPrincipal(QMainWindow):
         self.paginas = QStackedWidget()
         raiz.addWidget(self.paginas, 1)
         self.pag = {}
-        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaProductos,
-                      PaginaAjustes):
+        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaCarteras,
+                      PaginaProductos, PaginaAjustes, PaginaIntercambio, PaginaUsuarios, PaginaAuditoria):
             p = clase(app)
             self.pag[clase.titulo] = p
             self.paginas.addWidget(p)
@@ -72,7 +75,11 @@ class VentanaPrincipal(QMainWindow):
         self.barra.setCurrentRow(0)
 
         app.suscribir(self._catalogo_cambio)
+        self.reiniciar = False                      # True al cerrar sesión: el arranque vuelve a pedir el login
+        self.lbl_sesion = QLabel()
+        self.statusBar().addPermanentWidget(self.lbl_sesion)
         self.statusBar().showMessage(f"Datos en: {app.rutas.datos}   •   Los cambios se guardan automáticamente")
+        self.actualizar_sesion()
         self._actualizar_deshacer()
 
     # ------------------------------------------------------------------ navegación
@@ -80,6 +87,26 @@ class VentanaPrincipal(QMainWindow):
         if fila >= 0:
             self.paginas.setCurrentIndex(fila)
             pagina = self.paginas.currentWidget()
+            if hasattr(pagina, "refrescar"):
+                pagina.refrescar()
+
+    def actualizar_sesion(self) -> None:
+        """Muestra quién tiene la sesión y oculta lo que solo ve el root."""
+        u, s = self.app.usuarios, self.app.sesion
+        self.lbl_sesion.setText("Sin usuarios (modo abierto)   " if not u.requiere_login else
+                                f"👤 {s.usuario if s else '—'}{' (root)' if s and s.es_root else ''}   ")
+        ver_audit = (not u.requiere_login) or bool(s and s.es_root)
+        for i in range(self.barra.count()):
+            if self.barra.item(i).text() == "Auditoría":
+                self.barra.item(i).setHidden(not ver_audit)
+
+    def cerrar_sesion(self) -> None:
+        self.app.usuarios.logout()
+        self.reiniciar = True
+        self.close()
+
+    def refrescar_todo(self) -> None:
+        for pagina in self.pag.values():
             if hasattr(pagina, "refrescar"):
                 pagina.refrescar()
 

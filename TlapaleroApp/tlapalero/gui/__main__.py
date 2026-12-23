@@ -19,10 +19,22 @@ def main(argv=None) -> int:
 
     qt = QApplication(sys.argv[:1])
     qt.setStyle("Fusion")
+    from PySide6.QtWidgets import QDialog
+    from .pages.usuarios import DialogoLogin
+
     app = Aplicacion.abrir(args.datos)
-    ventana = VentanaPrincipal(app)
-    ventana.show()
-    return qt.exec()
+    try:
+        while True:                                   # se repite mientras el usuario cierre sesión para entrar con otra cuenta
+            if app.usuarios.requiere_login and app.sesion is None:
+                if DialogoLogin(None, app).exec() != QDialog.Accepted:
+                    return 0
+            ventana = VentanaPrincipal(app)
+            ventana.show()
+            qt.exec()
+            if not ventana.reiniciar:
+                return 0
+    finally:
+        app.cerrar()
 
 
 if __name__ == "__main__":

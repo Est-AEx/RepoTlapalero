@@ -69,6 +69,22 @@ Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `co
 - **Factura:** PDF por folio con tus datos de negocio. Es un **comprobante interno, no un CFDI**. Si fijas una tasa de IVA, se desglosa suponiendo que los precios ya lo incluyen (el total no cambia).
 - **Resumen:** ventas, total, ticket promedio, por forma de pago y más vendidos.
 
+## Carteras, tickets, Público general / Facturas e intercambio
+
+- **Carteras** (`core/carteras.py`): clientes (con datos fiscales) y proveedores; importar y exportar en `.csv`, `.xlsx` y `.json`. Consola: menús 19 y 20; GUI: página *Carteras*.
+- **Ventas**: cada venta es de *Público general* (sin factura) o *Factura* (exige cliente con RFC, razón social y CP fiscal, que se guardan congelados). La app **no emite CFDI**: exporta las facturas y el corte de público general (`core/facturacion.py`) para timbrarlas en otra aplicación. Las ventas ya exportadas no se cancelan sin forzarlo.
+- **Ticket** (`core/ticket.py`): nota de venta para impresora térmica de **58 mm** o **80 mm**, en PDF de rollo o texto plano.
+- **Paquete de intercambio** (`core/intercambio.py`): un `.zip` con configuración, precios, inventario, pedidos, carteras, datos del negocio y ventas; se puede simular antes de importar y siempre se respalda el estado previo. Consola: menú 21; GUI: página *Intercambio*.
+- **BITACORA.txt**: historial de cada actualización (qué se pidió, hizo, probó y descubrió) y el diseño pensado para multiusuario / nube.
+
+## Usuarios, login y auditoría
+
+- Sin usuarios el programa funciona como siempre. **Usuarios y seguridad** (consola: menú 22; GUI: página *Usuarios*) permite crear el usuario **root**, lo que activa el login.
+- Todos los usuarios tienen las funciones de trabajo; solo el root administra usuarios, ve la **auditoría** (quién hizo qué, cuándo, con antes/después), importa paquetes completos y fuerza cancelaciones de ventas ya exportadas. La auditoría está encadenada con hashes y se puede verificar.
+- Contraseñas con `scrypt`, bloqueo tras 5 intentos fallidos, cambio obligatorio de la contraseña temporal.
+- Si se olvida la contraseña del root: `python run_cli.py restablecer-root` (solo desde la computadora del negocio; queda en la auditoría).
+- **Límite actual:** los permisos los aplica la aplicación; no protegen contra quien abra directamente los archivos de datos. La protección completa llega con el servidor (ver `BITACORA.txt`).
+
 ## Estructura
 
 ```

@@ -66,7 +66,79 @@ CREATE TABLE IF NOT EXISTS meta (
     clave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clientes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre        TEXT NOT NULL,
+    rfc           TEXT NOT NULL DEFAULT '',
+    razon_social  TEXT NOT NULL DEFAULT '',
+    regimen_fiscal TEXT NOT NULL DEFAULT '',
+    uso_cfdi      TEXT NOT NULL DEFAULT '',
+    cp_fiscal     TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    telefono      TEXT NOT NULL DEFAULT '',
+    direccion     TEXT NOT NULL DEFAULT '',
+    notas         TEXT NOT NULL DEFAULT '',
+    activo        INTEGER NOT NULL DEFAULT 1,
+    creado        TEXT NOT NULL,
+    actualizado   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proveedores (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre        TEXT NOT NULL,
+    rfc           TEXT NOT NULL DEFAULT '',
+    contacto      TEXT NOT NULL DEFAULT '',
+    telefono      TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    direccion     TEXT NOT NULL DEFAULT '',
+    condiciones   TEXT NOT NULL DEFAULT '',
+    notas         TEXT NOT NULL DEFAULT '',
+    activo        INTEGER NOT NULL DEFAULT 1,
+    creado        TEXT NOT NULL,
+    actualizado   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usuarios (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario            TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    clave_hash         TEXT NOT NULL,
+    rol                TEXT NOT NULL DEFAULT 'usuario',      -- 'root' | 'usuario'
+    activo             INTEGER NOT NULL DEFAULT 1,
+    creado             TEXT NOT NULL,
+    ultimo_acceso      TEXT,
+    intentos_fallidos  INTEGER NOT NULL DEFAULT 0,
+    bloqueado_hasta    TEXT,
+    debe_cambiar_clave INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS un_solo_root ON usuarios(rol) WHERE rol='root';
+CREATE TABLE IF NOT EXISTS auditoria (        -- solo se AGREGA: nunca se edita ni se borra
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha_utc   TEXT NOT NULL,
+    usuario_id  INTEGER,
+    usuario     TEXT NOT NULL,
+    instancia   TEXT NOT NULL DEFAULT '',
+    accion      TEXT NOT NULL,
+    entidad     TEXT NOT NULL DEFAULT '',
+    entidad_id  TEXT NOT NULL DEFAULT '',
+    antes       TEXT,
+    despues     TEXT,
+    detalle     TEXT NOT NULL DEFAULT '',
+    hash_prev   TEXT NOT NULL,
+    hash        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aud_fecha ON auditoria(fecha_utc);
+CREATE INDEX IF NOT EXISTS idx_aud_usuario ON auditoria(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_aud_accion ON auditoria(accion);
+CREATE TABLE IF NOT EXISTS cortes (          -- cortes de «público general» ya exportados para facturar
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha       TEXT NOT NULL,
+    desde       TEXT NOT NULL,
+    hasta       TEXT NOT NULL,
+    ventas      INTEGER NOT NULL,
+    total       REAL NOT NULL,
+    archivo     TEXT NOT NULL DEFAULT ''
+);
 """
+
+VERSION_ESQUEMA = 3
 
 
 def ahora() -> str:
@@ -84,6 +156,25 @@ class NegocioStore:
         self._con.execute("PRAGMA journal_mode=WAL")
         self._con.execute("PRAGMA synchronous=NORMAL")
         self._con.executescript(_ESQUEMA)
+        self._migrar()
+
+    def _migrar(self) -> None:
+        """Actualiza bases creadas con versiones anteriores sin perder datos."""
+        version = int(self.get_meta("esquema", "1"))
+        if version < 2:
+            columnas = {f["name"] for f in self.consultar("PRAGMA table_info(ventas)")}
+            nuevas = (("tipo", "TEXT NOT NULL DEFAULT 'publico'"),   # 'publico' | 'factura'
+                      ("cliente_id", "INTEGER"),
+                      ("cliente_json", "TEXT"),                       # datos fiscales congelados al vender
+                      ("corte_id", "INTEGER"),                        # corte de público general que la incluyó
+                      ("exportada_en", "TEXT"))                       # cuándo se exportó para facturar
+            for nombre, ddl in nuevas:
+                if nombre not in columnas:
+                    self.ejecutar(f"ALTER TABLE ventas ADD COLUMN {nombre} {ddl}")
+            self.ejecutar("CREATE INDEX IF NOT EXISTS idx_ventas_tipo ON ventas(tipo, estado)")
+            self.set_meta("esquema", "2")
+        if version < 3:                      # usuarios y auditoría: las tablas las crea _ESQUEMA
+            self.set_meta("esquema", "3")
 
     def cerrar(self) -> None:
         with self._lock:

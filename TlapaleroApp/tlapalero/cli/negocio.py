@@ -111,7 +111,7 @@ class MenuNegocio:
 
     def _minimo_global(self) -> None:
         self.io.decir(f"  Mínimo global actual: {self.inv.minimo_global}")
-        self.inv.minimo_global = int(self.io.numero("Nuevo mínimo global", self.inv.minimo_global, 0, entero=True))
+        self.inv.fijar_minimo_global(int(self.io.numero("Nuevo mínimo global", self.inv.minimo_global, 0, entero=True)))
         self.io.decir("  ✓ Guardado (se reevaluó todo el inventario).")
         self.mostrar_alertas(self.inv.alertas(), "SITUACIÓN ACTUAL")
         self.io.pausa()
@@ -185,10 +185,12 @@ class MenuNegocio:
         self.io.menu("VENTAS Y FACTURAS", [
             ("Nueva venta", self.nueva_venta),
             ("Ver ventas", self.ver_ventas),
-            ("Generar factura (PDF) de una venta", self.factura),
+            ("Nota de venta en PDF (hoja carta) de una venta", self.factura),
             ("Cancelar una venta", self.cancelar),
             ("Resumen de ventas", self.resumen),
-            ("Datos del negocio e IVA para la factura", self.datos_negocio),
+            ("Datos del negocio, IVA y ancho de ticket", self.datos_negocio),
+            ("Ticket (58 u 80 mm) de una venta", self.ticket),
+            ("Exportar para facturar (facturas y público general)", self.m.datos.menu_facturar),
         ])
 
     def nueva_venta(self) -> None:
@@ -218,32 +220,47 @@ class MenuNegocio:
         if not self.io.confirmar("¿Confirmar la venta?", True):
             self.io.decir("  Venta descartada.")
             return self.io.pausa()
-        cliente = self.io.preguntar("Cliente (opcional)")
+        factura, cliente_id = self.io.confirmar("¿El cliente pide factura?", False), None
+        if factura:
+            cliente_id = self.m.datos.elegir_cliente(exigir_fiscales=True)
+            if cliente_id is None:
+                self.io.decir("  Sin cliente no se puede facturar: venta cancelada (nada se guardó).")
+                return self.io.pausa()
+        cliente = self.io.preguntar("Nombre del cliente (opcional)") if not factura else ""
         pago = self.io.preguntar(f"Forma de pago ({'/'.join(FORMAS_PAGO)})", "efectivo")
+        args = dict(cliente=cliente, pago=pago, factura=factura, cliente_id=cliente_id)
         try:
-            venta = self.ven.confirmar(cot, cliente=cliente, pago=pago)
+            venta = self.ven.confirmar(cot, **args)
         except ErrorVenta as e:
             self.io.decir(f"\n   ✗ {e}")
             if "No alcanza" in str(e) and self.io.confirmar("¿Vender de todos modos (el inventario quedará en negativo)?", False):
-                venta = self.ven.confirmar(cot, cliente=cliente, pago=pago, permitir_sin_existencia=True)
+                venta = self.ven.confirmar(cot, permitir_sin_existencia=True, **args)
             else:
                 return self.io.pausa()
-        self.io.decir(f"\n  ✓ Venta {venta.folio_texto} guardada. Total ${venta.total:,.2f}")
+        self.io.decir(f"\n  ✓ Venta {venta.folio_texto} guardada como "
+                      f"{'FACTURA' if venta.tipo == 'factura' else 'PÚBLICO GENERAL'}. Total ${venta.total:,.2f}")
+        for adv in venta.advertencias:
+            self.io.decir(f"  ⚠ {adv}")
         self.mostrar_alertas(venta.alertas)
-        if self.io.confirmar("¿Generar la factura en PDF?", True):
-            self.io.decir(f"  ✓ PDF: {self.ven.factura_pdf(venta.folio)}")
+        ancho = self.ven.datos_negocio()["ticket_ancho"]
+        if self.io.confirmar(f"¿Generar el ticket de {ancho} mm?", True):
+            self.io.decir(f"  ✓ Ticket: {self.ven.ticket(venta.folio)}")
+        if self.io.confirmar("¿Nota de venta en PDF hoja carta?", False):
+            self.io.decir(f"  ✓ PDF: {self.ven.nota_pdf(venta.folio)}")
         self.io.pausa()
 
     def ver_ventas(self) -> None:
         hoy = self.io.confirmar("¿Solo las de hoy?", True)
-        ventas = self.ven.listar(desde=date.today() if hoy else None, limite=100)
+        t = self.io.preguntar("Tipo: [P]úblico general, [F]acturas o Enter = todas").lower()[:1]
+        ventas = self.ven.listar(desde=date.today() if hoy else None, limite=100,
+                                 tipo={"p": "publico", "f": "factura"}.get(t))
         self.io.titulo("VENTAS")
         if not ventas:
             self.io.decir("  Sin ventas.")
             return self.io.pausa()
-        self.m._tabla([[v.folio_texto, v.fecha, v.cliente[:20], v.pago, f"${v.total:,.2f}",
-                        "" if v.activa else "CANCELADA"] for v in ventas],
-                      ["Folio", "Fecha", "Cliente", "Pago", "Total", ""])
+        self.m._tabla([[v.folio_texto, v.fecha, "FACTURA" if v.tipo == "factura" else "Púb. gral.", v.cliente[:18],
+                        v.pago, f"${v.total:,.2f}", "" if v.activa else "CANCELADA"] for v in ventas],
+                      ["Folio", "Fecha", "Tipo", "Cliente", "Pago", "Total", ""])
         self.io.pausa()
 
     def factura(self) -> None:
@@ -251,7 +268,17 @@ class MenuNegocio:
 
     def _factura(self) -> None:
         folio = int(self.io.numero("Folio de la venta", minimo=1, entero=True))
-        self.io.decir(f"  ✓ PDF: {self.ven.factura_pdf(folio)}")
+        self.io.decir(f"  ✓ PDF: {self.ven.nota_pdf(folio)}")
+        self.io.pausa()
+
+    def ticket(self) -> None:
+        self._seguro(self._ticket)
+
+    def _ticket(self) -> None:
+        folio = int(self.io.numero("Folio de la venta", minimo=1, entero=True))
+        ancho = int(self.io.numero("Ancho del papel en mm (58 u 80)", self.ven.datos_negocio()["ticket_ancho"], 58, entero=True))
+        formato = self.io.preguntar("Formato: pdf o txt (texto plano)", "pdf").lower()
+        self.io.decir(f"  ✓ Ticket: {self.ven.ticket(folio, ancho, formato)}")
         self.io.pausa()
 
     def cancelar(self) -> None:
@@ -263,7 +290,16 @@ class MenuNegocio:
         self.io.decir(f"  Venta {v.folio_texto} del {v.fecha} por ${v.total:,.2f} ({len(v.items)} renglones)")
         if not self.io.confirmar("¿Cancelar y regresar las piezas al inventario?", False):
             return self.io.pausa()
-        self.ven.cancelar(folio, self.io.preguntar("Motivo (opcional)"))
+        motivo = self.io.preguntar("Motivo (opcional)")
+        try:
+            self.ven.cancelar(folio, motivo)
+        except ErrorVenta as e:
+            if "ya se exportó" not in str(e):
+                raise
+            self.io.decir(f"\n   ⚠ {e}")
+            if not self.io.confirmar("¿Cancelarla de todos modos (ya la revisaste con tu contador)?", False):
+                return self.io.pausa()
+            self.ven.cancelar(folio, motivo, forzar=True)
         self.io.decir("  ✓ Venta cancelada.")
         self.io.pausa()
 
@@ -292,6 +328,8 @@ class MenuNegocio:
             direccion=self.io.preguntar("Dirección", d["direccion"]),
             telefono=self.io.preguntar("Teléfono", d["telefono"]),
             rfc=self.io.preguntar("RFC", d["rfc"]),
+            cp=self.io.preguntar("Código postal del negocio", d["cp"]),
+            ticket_ancho=int(self.io.numero("Ancho de ticket por defecto en mm (58 u 80)", d["ticket_ancho"], 58, entero=True)),
             iva_tasa=self.io.numero("Tasa de IVA incluida en los precios (0 = no desglosar, 0.16 = 16 %)", d["iva_tasa"], 0))
         self.io.decir("  ✓ Guardado.")
         self.io.pausa()

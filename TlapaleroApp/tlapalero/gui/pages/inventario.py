@@ -181,7 +181,7 @@ class PaginaInventario(QWidget):
         n, ok = QInputDialog.getInt(self, "Mínimo global", "Mínimo que usan los productos sin mínimo propio:",
                                     self.inv.minimo_global, 0, 10_000_000)
         if ok:
-            self.inv.minimo_global = n
+            self.inv.fijar_minimo_global(n)
             self.refrescar()
 
     @seguro

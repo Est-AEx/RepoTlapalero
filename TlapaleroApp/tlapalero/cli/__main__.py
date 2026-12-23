@@ -20,10 +20,15 @@ def main(argv=None) -> int:
     g.add_argument("--materiales", default="", help="'7-C', '0,7,A' o vacío para todos")
     g.add_argument("--sin-precios", action="store_true")
     g.add_argument("--salida")
+    sub.add_parser("restablecer-root", help="Recupera el acceso del root si olvidó su contraseña (solo desde esta computadora)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
     app = Aplicacion.abrir(args.datos)
     try:
+        if args.cmd == "restablecer-root":
+            from .io import Consola
+            from .usuarios import restablecer_root_consola
+            return restablecer_root_consola(app, Consola())
         if args.cmd == "generar":
             mats, etiqueta = app.catalogo.parsear_materiales(args.materiales)
             ruta = app.generar_pdf(args.formato, materiales=mats or None, etiqueta=etiqueta,

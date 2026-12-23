@@ -12,7 +12,9 @@ from ..app import Aplicacion, Cancelado
 from ..core.gestion import ErrorGestion
 from ..core.precios import ErrorPrecios
 from ..storage.migrar import exportar_formato_prototipo
-from .io import Consola, Salida
+from .io import Consola, Salida, SalirTodo
+from .datos import MenuDatos
+from .usuarios import MenuUsuarios
 from .negocio import MenuNegocio
 
 ERRORES = (ErrorGestion, ErrorPrecios, ValueError)
@@ -40,9 +42,18 @@ class MenuPrincipal:
         self.p = app.servicio_precios
         self.cat = app.catalogo
         self.negocio = MenuNegocio(self)
+        self.datos = MenuDatos(self)
+        self.seguridad = MenuUsuarios(self)
 
     # ------------------------------------------------------------------ raíz
     def ejecutar(self) -> None:
+        try:
+            if self.seguridad.autenticar():
+                self._menu_principal()
+        except SalirTodo:
+            pass
+
+    def _menu_principal(self) -> None:
         r = self.app.resumen_inicio
         if r:
             self.io.decir(f"\nPrimer arranque: datos importados del prototipo {r}")
@@ -66,6 +77,10 @@ class MenuPrincipal:
             ("Respaldos y exportación", self.menu_respaldos),
             ("Inventario y pedidos", self.negocio.menu_inventario),
             ("Ventas y facturas", self.negocio.menu_ventas),
+            ("Clientes", lambda: self.datos.menu_cartera(self.app.clientes)),
+            ("Proveedores", lambda: self.datos.menu_cartera(self.app.proveedores)),
+            ("Exportar / importar todo (paquete)", self.datos.menu_intercambio),
+            ("Usuarios y seguridad", self.seguridad.menu),
         ], texto_salir="Salir (todo ya está guardado)")
 
     # ------------------------------------------------------------- utilidades

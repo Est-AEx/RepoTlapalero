@@ -66,6 +66,20 @@ class Aplicacion:
         from .core.ventas import ServicioVentas
         self.inventario = ServicioInventario(self)
         self.ventas = ServicioVentas(self)
+        from .core.carteras import CarteraClientes, CarteraProveedores
+        self.clientes = CarteraClientes(self)
+        from .core.facturacion import ServicioFacturacion
+        self.facturacion = ServicioFacturacion(self)
+        from .core.intercambio import Intercambio
+        self.intercambio = Intercambio(self)
+        self.proveedores = CarteraProveedores(self)
+        from .core.auditoria import Auditoria, instrumentar
+        from .core.usuarios import ServicioUsuarios
+        self.sesion = None                    # Sesion del usuario actual (None = sin iniciar / modo sin usuarios)
+        self._audit_suprimido = 0             # >0 mientras una operación masiva deja un solo registro resumen
+        self.auditoria = Auditoria(self)
+        self.usuarios = ServicioUsuarios(self)
+        instrumentar(self)
 
     # ------------------------------------------------------------ ciclo de vida
     @classmethod
@@ -83,6 +97,20 @@ class Aplicacion:
         self.precios.cerrar()
         self.negocio.cerrar()
 
+    # ---------------------------------------------------------------- permisos
+    def exigir(self, accion: str = "", solo_root: bool = False) -> None:
+        """Sin usuarios creados no se exige nada. Con usuarios: hace falta sesión (y ser root si ``solo_root``)."""
+        from .core.usuarios import ErrorAuth
+        if not self.usuarios.requiere_login:
+            return
+        s = self.sesion
+        if s is None:
+            raise ErrorAuth("Inicia sesión para continuar")
+        if s.debe_cambiar_clave:
+            raise ErrorAuth("Debes cambiar tu contraseña antes de continuar")
+        if solo_root and not s.es_root:
+            raise ErrorAuth(f"Solo el usuario root puede {accion or 'hacer esto'}")
+
     # ----------------------------------------------------------- modificaciones
     def suscribir(self, callback: Callable[[str], None]) -> None:
         """La GUI se suscribe para refrescar vistas cuando cambia el catálogo."""
@@ -95,6 +123,8 @@ class Aplicacion:
     @contextmanager
     def modificar(self, descripcion: str = ""):
         """Agrupa cambios al catálogo: guarda al terminar, o revierte todo si hubo un error."""
+        if self._profundidad == 0:
+            self.exigir("modificar el catálogo")
         self._profundidad += 1
         snapshot = copy.deepcopy(self.config) if self._profundidad == 1 else None
         try:
@@ -108,6 +138,8 @@ class Aplicacion:
                 self.config_store.guardar(self.config)
                 self._historial.append((descripcion, snapshot))
                 self.imagenes.refrescar()
+                if hasattr(self, "auditoria") and self._audit_suprimido == 0:
+                    self.auditoria.registrar("config.modificar", "config", "", None, None, descripcion)
                 self._notificar(descripcion)
         finally:
             self._profundidad -= 1

@@ -1,4 +1,4 @@
-"""Factura / comprobante de venta en PDF.
+"""Nota de venta en PDF tamaño carta.
 
 IMPORTANTE: es un comprobante interno del negocio, **no un CFDI** ni un documento fiscal timbrado.
 Si se configura una tasa de IVA, se desglosa suponiendo que los precios del catálogo ya lo incluyen
@@ -51,7 +51,7 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
                     y -= 12
             y = min(y, alto - 85) - 8
             pdf.setFont("Helvetica-Bold", 14)
-            pdf.drawString(mi, y, f"FACTURA / COMPROBANTE  No. {venta.folio_texto}")
+            pdf.drawString(mi, y, f"NOTA DE VENTA  No. {venta.folio_texto}")
             if not venta.activa:
                 pdf.setFillColorRGB(0.75, 0, 0)
                 pdf.drawRightString(ancho - md, y, "CANCELADA")
@@ -130,5 +130,5 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
 def pie(pdf: canvas.Canvas, ancho: float, minf: float) -> None:
     pdf.setFont("Helvetica", 8)
     pdf.setFillColorRGB(0.5, 0.5, 0.5)
-    pdf.drawCentredString(ancho / 2, minf - 15, "Comprobante interno de venta — no es un CFDI")
+    pdf.drawCentredString(ancho / 2, minf - 15, "Nota de venta — comprobante interno, no es un CFDI")
     pdf.setFillColorRGB(0.15, 0.15, 0.15)

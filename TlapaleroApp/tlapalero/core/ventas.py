@@ -9,6 +9,7 @@ Los precios y nombres se **congelan** en la venta: cambiar un precio después no
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -35,6 +36,12 @@ class Venta:
     estado: str
     items: list[dict] = field(default_factory=list)
     alertas: list[Alerta] = field(default_factory=list)     # solo al confirmar
+    tipo: str = "publico"                                   # 'publico' (público general) | 'factura'
+    cliente_id: Optional[int] = None
+    cliente_fiscal: Optional[dict] = None                   # datos del cliente congelados al vender
+    corte_id: Optional[int] = None
+    exportada_en: Optional[str] = None
+    advertencias: list[str] = field(default_factory=list)   # solo al confirmar
 
     @property
     def activa(self) -> bool:
@@ -43,6 +50,10 @@ class Venta:
     @property
     def folio_texto(self) -> str:
         return f"{self.folio:06d}"
+
+    @property
+    def exportada(self) -> bool:
+        return bool(self.exportada_en or self.corte_id)
 
 
 def _rango(desde: Optional[date | str], hasta: Optional[date | str]) -> tuple[str, str]:
@@ -71,9 +82,31 @@ class ServicioVentas:
 
     # --------------------------------------------------------------- confirmar
     def confirmar(self, cot, cliente: str = "", pago: str = "efectivo", nota: str = "",
-                  permitir_sin_existencia: bool = False) -> Venta:
+                  permitir_sin_existencia: bool = False, factura: bool = False,
+                  cliente_id: Optional[int] = None) -> Venta:
+        """``factura=True`` registra la venta como «Factura» (el cliente la pidió); exige un cliente de la
+        cartera con RFC, razón social y código postal fiscal. Sin factura es «Público general»."""
         if not cot.items:
             raise ErrorVenta("La venta está vacía")
+        cliente_fiscal, advertencias = None, []
+        if cliente_id is not None:
+            try:
+                cliente_fiscal = self.app.clientes.obtener(cliente_id)
+            except ValueError as e:
+                raise ErrorVenta(str(e))
+            if not cliente_fiscal["activo"]:
+                raise ErrorVenta(f"El cliente {cliente_fiscal['nombre']} está desactivado")
+            cliente = cliente or cliente_fiscal["nombre"]
+        if factura:
+            if cliente_fiscal is None:
+                raise ErrorVenta("Para una venta con factura elige un cliente de la cartera")
+            falta, recomendados = self.app.clientes.faltantes_factura(cliente_fiscal)
+            if falta:
+                raise ErrorVenta(f"A {cliente_fiscal['nombre']} le faltan datos fiscales para facturar: "
+                                 + ", ".join(falta) + ". Complétalos en Clientes.")
+            if recomendados:
+                advertencias.append("Faltan datos recomendados para el CFDI: " + ", ".join(recomendados))
+        tipo = "factura" if factura else "publico"
         pago = (pago or "efectivo").strip().lower()
         if pago not in FORMAS_PAGO:
             raise ErrorVenta(f"Forma de pago desconocida: {pago} (usa {', '.join(FORMAS_PAGO)})")
@@ -99,8 +132,10 @@ class ServicioVentas:
         alertas: dict[str, Alerta] = {}
         with self.db.transaccion():
             cur = self.db.ejecutar(
-                "INSERT INTO ventas(fecha, total, cliente, pago, nota) VALUES(?,?,?,?,?)",
-                (ahora(), total, cliente.strip(), pago, nota.strip()))
+                "INSERT INTO ventas(fecha, total, cliente, pago, nota, tipo, cliente_id, cliente_json) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (ahora(), total, cliente.strip(), pago, nota.strip(), tipo, cliente_id,
+                 json.dumps(cliente_fiscal, ensure_ascii=False) if cliente_fiscal else None))
             folio = cur.lastrowid
             for i in cot.items:
                 self.db.ejecutar(
@@ -119,6 +154,7 @@ class ServicioVentas:
                         alertas[codigo] = a
         venta = self.obtener(folio)
         venta.alertas = sorted(alertas.values(), key=lambda a: (a.nivel != "agotado", a.codigo))
+        venta.advertencias = advertencias
         return venta
 
     # ---------------------------------------------------------------- consulta
@@ -129,22 +165,37 @@ class ServicioVentas:
         items = [dict(f) for f in self.db.consultar(
             "SELECT codigo, descripcion, cantidad, precio, subtotal FROM venta_items WHERE folio=? ORDER BY id",
             (folio,))]
-        return Venta(v["folio"], v["fecha"], v["total"], v["cliente"], v["pago"], v["nota"], v["estado"], items)
+        return Venta(v["folio"], v["fecha"], v["total"], v["cliente"], v["pago"], v["nota"], v["estado"], items,
+                     tipo=v["tipo"], cliente_id=v["cliente_id"],
+                     cliente_fiscal=json.loads(v["cliente_json"]) if v["cliente_json"] else None,
+                     corte_id=v["corte_id"], exportada_en=v["exportada_en"])
 
-    def listar(self, desde=None, hasta=None, incluir_canceladas: bool = True, limite: int = 500) -> list[Venta]:
+    def listar(self, desde=None, hasta=None, incluir_canceladas: bool = True, limite: int = 500,
+               tipo: Optional[str] = None) -> list[Venta]:
+        """``tipo``: ``'publico'`` (público general), ``'factura'`` o ``None`` (todas)."""
         a, b = _rango(desde, hasta)
-        sql = "SELECT folio FROM ventas WHERE fecha BETWEEN ? AND ?"
+        sql, params = "SELECT folio FROM ventas WHERE fecha BETWEEN ? AND ?", [a, b]
         if not incluir_canceladas:
             sql += " AND estado='activa'"
+        if tipo:
+            sql += " AND tipo=?"
+            params.append(tipo)
         sql += " ORDER BY folio DESC LIMIT ?"
-        return [self.obtener(f["folio"]) for f in self.db.consultar(sql, (a, b, limite))]
+        return [self.obtener(f["folio"]) for f in self.db.consultar(sql, params + [limite])]
 
     # ---------------------------------------------------------------- cancelar
-    def cancelar(self, folio: int, motivo: str = "") -> Venta:
-        """Cancela la venta y regresa las piezas al inventario (de los productos controlados)."""
+    def cancelar(self, folio: int, motivo: str = "", forzar: bool = False) -> Venta:
+        """Cancela la venta y regresa las piezas al inventario (de los productos controlados).
+
+        Si la venta ya se exportó para facturar se rechaza, salvo ``forzar=True``: en ese caso avisa
+        a tu contador, porque el comprobante fiscal ya pudo haberse emitido."""
         v = self.obtener(folio)
         if not v.activa:
             raise ErrorVenta(f"La venta {v.folio_texto} ya estaba cancelada")
+        if v.exportada and not forzar:
+            raise ErrorVenta(f"La venta {v.folio_texto} ya se exportó para facturar; cancelarla puede dejar un "
+                             "comprobante fiscal sin respaldo. Consúltalo con tu contador y, si procede, cancela "
+                             "indicando que quieres forzarlo.")
         with self.db.transaccion():
             self.db.ejecutar("UPDATE ventas SET estado='cancelada', cancelada_en=?, motivo_cancelacion=? WHERE folio=?",
                              (ahora(), motivo.strip(), folio))
@@ -157,50 +208,71 @@ class ServicioVentas:
         return self.obtener(folio)
 
     # ------------------------------------------------------------------ resumen
-    def resumen(self, desde=None, hasta=None, top: int = 5) -> dict:
+    def resumen(self, desde=None, hasta=None, top: int = 5, tipo: Optional[str] = None) -> dict:
         a, b = _rango(desde, hasta)
+        ft, pt = (" AND tipo=?", [tipo]) if tipo else ("", [])
+        fv, pv = (" AND v.tipo=?", [tipo]) if tipo else ("", [])
         fila = self.db.uno(
             "SELECT COUNT(*) n, COALESCE(SUM(total),0) t FROM ventas "
-            "WHERE estado='activa' AND fecha BETWEEN ? AND ?", (a, b))
-        canc = self.db.uno("SELECT COUNT(*) n FROM ventas WHERE estado='cancelada' AND fecha BETWEEN ? AND ?", (a, b))
+            "WHERE estado='activa' AND fecha BETWEEN ? AND ?" + ft, [a, b] + pt)
+        canc = self.db.uno("SELECT COUNT(*) n FROM ventas WHERE estado='cancelada' AND fecha BETWEEN ? AND ?" + ft,
+                           [a, b] + pt)
         por_pago = {f["pago"]: round(f["t"], 2) for f in self.db.consultar(
-            "SELECT pago, SUM(total) t FROM ventas WHERE estado='activa' AND fecha BETWEEN ? AND ? GROUP BY pago",
-            (a, b))}
+            "SELECT pago, SUM(total) t FROM ventas WHERE estado='activa' AND fecha BETWEEN ? AND ?" + ft
+            + " GROUP BY pago", [a, b] + pt)}
         top_rows = self.db.consultar(
             "SELECT i.codigo, i.descripcion, SUM(i.cantidad) piezas, SUM(i.subtotal) importe "
             "FROM venta_items i JOIN ventas v ON v.folio=i.folio "
-            "WHERE v.estado='activa' AND v.fecha BETWEEN ? AND ? "
-            "GROUP BY i.codigo, i.descripcion ORDER BY piezas DESC, i.codigo LIMIT ?", (a, b, top))
+            "WHERE v.estado='activa' AND v.fecha BETWEEN ? AND ?" + fv
+            + " GROUP BY i.codigo, i.descripcion ORDER BY piezas DESC, i.codigo LIMIT ?", [a, b] + pv + [top])
         n, t = fila["n"], round(fila["t"], 2)
         return {"ventas": n, "canceladas": canc["n"], "total": t,
                 "ticket_promedio": round(t / n, 2) if n else 0.0, "por_pago": por_pago,
                 "mas_vendidos": [dict(r) for r in top_rows]}
 
     # -------------------------------------------------- datos para la factura
-    CLAVES_NEGOCIO = ("negocio_nombre", "negocio_direccion", "negocio_telefono", "negocio_rfc")
-
     def datos_negocio(self) -> dict:
         return {
             "nombre": self.db.get_meta("negocio_nombre", "TLAPALERIA OCAMPO"),
             "direccion": self.db.get_meta("negocio_direccion", ""),
             "telefono": self.db.get_meta("negocio_telefono", ""),
             "rfc": self.db.get_meta("negocio_rfc", ""),
+            "cp": self.db.get_meta("negocio_cp", ""),
             "iva_tasa": float(self.db.get_meta("iva_tasa", "0")),
+            "ticket_ancho": int(self.db.get_meta("ticket_ancho", "80")),
         }
 
     def guardar_datos_negocio(self, *, nombre: Optional[str] = None, direccion: Optional[str] = None,
-                              telefono: Optional[str] = None, rfc: Optional[str] = None,
-                              iva_tasa: Optional[float] = None) -> None:
-        for clave, valor in (("nombre", nombre), ("direccion", direccion), ("telefono", telefono), ("rfc", rfc)):
+                              telefono: Optional[str] = None, rfc: Optional[str] = None, cp: Optional[str] = None,
+                              iva_tasa: Optional[float] = None, ticket_ancho: Optional[int] = None) -> None:
+        for clave, valor in (("nombre", nombre), ("direccion", direccion), ("telefono", telefono),
+                             ("rfc", rfc), ("cp", cp)):
             if valor is not None:
                 self.db.set_meta(f"negocio_{clave}", valor.strip())
         if iva_tasa is not None:
             if not 0 <= float(iva_tasa) < 1:
                 raise ErrorVenta("La tasa de IVA va entre 0 y 1 (por ejemplo 0.16 para 16 %; 0 = sin desglose)")
             self.db.set_meta("iva_tasa", str(float(iva_tasa)))
+        if ticket_ancho is not None:
+            if int(ticket_ancho) not in (58, 80):
+                raise ErrorVenta("El ancho del ticket es 58 u 80 (mm)")
+            self.db.set_meta("ticket_ancho", str(int(ticket_ancho)))
 
-    def factura_pdf(self, folio: int, ruta=None) -> str:
+    def nota_pdf(self, folio: int, ruta=None) -> str:
+        """Nota de venta en hoja tamaño carta (comprobante interno, no fiscal)."""
         from .factura import generar_factura
         v = self.obtener(folio)
-        destino = ruta or (self.app.rutas.salidas / f"factura_{v.folio_texto}.pdf")
+        destino = ruta or (self.app.rutas.salidas / f"nota_{v.folio_texto}.pdf")
         return generar_factura(v, str(destino), self.datos_negocio(), self.app.logo())
+
+    factura_pdf = nota_pdf            # nombre anterior, se conserva por compatibilidad
+
+    def ticket(self, folio: int, ancho: Optional[int] = None, formato: str = "pdf", ruta=None) -> str:
+        """Nota de venta en formato ticket (58 u 80 mm), como PDF de rollo o como texto plano."""
+        from .ticket import generar_ticket
+        v = self.obtener(folio)
+        negocio = self.datos_negocio()
+        ancho = int(ancho or negocio["ticket_ancho"])
+        ext = "txt" if formato == "txt" else "pdf"
+        destino = ruta or (self.app.rutas.salidas / f"ticket_{v.folio_texto}_{ancho}mm.{ext}")
+        return generar_ticket(v, str(destino), negocio, ancho, formato)

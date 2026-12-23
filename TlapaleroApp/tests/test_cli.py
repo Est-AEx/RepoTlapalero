@@ -62,16 +62,16 @@ def test_inventario_alta_ajuste_y_pedidos_desde_consola(app):
 def test_venta_desde_consola_descuenta_y_genera_factura(app):
     app.inventario.registrar("0000", 6, minimo=5)
     texto = sesion(app, [
-        "18", "1", "0000", "2", "", "s", "Juan", "efectivo", "s", "", "0",   # vende 2, confirma, factura
-        "0"])
-    assert "Venta 000001 guardada" in texto and "ALERTA DE INVENTARIO" in texto
+        "18", "1", "0000", "2", "", "s", "n", "Juan", "efectivo", "s", "", "",   # vende 2, sin factura, ticket sí, nota no
+        "0", "0"])
+    assert "Venta 000001 guardada como PÚBLICO GENERAL" in texto and "ALERTA DE INVENTARIO" in texto
     assert app.inventario.existencia("0000") == 4
-    assert (app.rutas.salidas / "factura_000001.pdf").exists()
+    assert (app.rutas.salidas / "ticket_000001_80mm.pdf").exists()
 
 
 def test_venta_sin_existencia_pregunta_y_respeta_el_no(app):
     app.inventario.registrar("0000", 1)
-    sesion(app, ["18", "1", "0000", "3", "", "s", "", "", "n", "", "0", "0"])
+    sesion(app, ["18", "1", "0000", "3", "", "s", "n", "", "", "n", "", "0", "0"])
     assert app.inventario.existencia("0000") == 1 and app.ventas.listar() == []
 
 
@@ -87,3 +87,130 @@ def test_cancelar_venta_desde_consola(app):
 def test_error_en_inventario_no_cierra_la_consola(app):
     texto = sesion(app, ["17", "3", "0000", "", "0", "0"])      # ajustar un producto sin alta
     assert "no está en el inventario" in texto
+
+
+def test_venta_con_factura_desde_consola(app):
+    app.clientes.crear(nombre="Ana López", rfc="LOPA800101AB3", razon_social="ANA LOPEZ", cp_fiscal="06600")
+    texto = sesion(app, ["18", "1", "0000", "1", "", "s", "s", "Ana", "1", "", "n", "n", "", "0", "0"])
+    v = app.ventas.obtener(1)
+    assert v.tipo == "factura" and v.cliente == "Ana López" and "FACTURA" in texto
+
+
+def test_agregar_cliente_desde_consola(app):
+    sesion(app, ["19", "2", "Ana López", "LOPA800101AB3", "ANA LOPEZ", "612", "G03", "06600", "", "", "", "", "", "0", "0"])
+    c = app.clientes.listar()[0]
+    assert c["rfc"] == "LOPA800101AB3" and c["cp_fiscal"] == "06600"
+
+
+def test_cliente_con_rfc_malo_no_cierra_la_consola(app):
+    texto = sesion(app, ["19", "2", "X", "MAL", "", "", "", "", "", "", "", "", "", "0", "0"])
+    assert "RFC con formato inválido" in texto and app.clientes.listar() == []
+
+
+def test_exportar_corte_de_publico_general_desde_consola(app):
+    c = app.ventas.nueva()
+    c.agregar("0000", 1)
+    app.ventas.confirmar(c)
+    texto = sesion(app, ["18", "8", "3", "", "", "json", "", "0", "0", "0"])
+    assert "Corte número 1 registrado" in texto and len(app.facturacion.cortes()) == 1
+
+
+def test_exportar_e_importar_paquete_desde_consola(app, tmp_path):
+    app.clientes.crear(nombre="Ana")
+    ruta = tmp_path / "p.zip"
+    sesion(app, ["21", "1", str(ruta), "", "", "0", "0"])
+    assert ruta.exists()
+    app.clientes.db.ejecutar("DELETE FROM clientes")
+    sesion(app, ["21", "2", str(ruta), "clientes", "s", "", "0", "0"])
+    assert [c["nombre"] for c in app.clientes.listar()] == ["Ana"]
+
+
+# ------------------------------------------------------------------ usuarios y seguridad
+CLAVE = "clave-segura-1"
+
+
+def _con_root(app):
+    app.usuarios.crear_root("dueno", CLAVE)
+    app.usuarios.logout()
+
+
+def test_activar_usuarios_desde_la_consola(app):
+    texto = sesion(app, ["22", "1", "s", "root", CLAVE, CLAVE, "", "0", "0"])
+    assert app.usuarios.requiere_login and app.usuarios.hay_root() and "Usuario root «root» creado" in texto
+
+
+def test_activar_usuarios_con_claves_distintas_no_crea_nada(app):
+    texto = sesion(app, ["22", "1", "s", "root", CLAVE, "otra-clave-99", "", "0", "0"])
+    assert not app.usuarios.requiere_login and "no coinciden" in texto
+
+
+def test_con_usuarios_la_consola_pide_login(app):
+    _con_root(app)
+    texto = sesion(app, ["dueno", CLAVE, "0"])
+    assert "INICIAR SESIÓN" in texto and "Sesión iniciada: dueno (root)" in texto and app.sesion.es_root
+
+
+def test_login_fallido_tres_veces_no_abre_el_menu(app):
+    _con_root(app)
+    texto = sesion(app, ["dueno", "mal-1-mal", "dueno", "mal-2-mal", "dueno", "mal-3-mal"])
+    assert "Demasiados intentos" in texto and "SISTEMA DE CATÁLOGO" not in texto and app.sesion is None
+
+
+def test_enter_vacio_en_el_login_sale(app):
+    _con_root(app)
+    assert "SISTEMA DE CATÁLOGO" not in sesion(app, [""])
+
+
+def test_primer_acceso_obliga_a_cambiar_la_clave(app):
+    _con_root(app)
+    app.usuarios.login("dueno", CLAVE)
+    app.usuarios.crear("ana", "temporal-123")
+    app.usuarios.logout()
+    texto = sesion(app, ["ana", "temporal-123", "temporal-123", "ana-clave-nueva", "ana-clave-nueva", "0"])
+    assert "elige una nueva" in texto and "Contraseña cambiada" in texto and not app.sesion.debe_cambiar_clave
+    app.usuarios.logout()
+    assert app.usuarios.login("ana", "ana-clave-nueva")
+
+
+def test_usuario_normal_no_ve_las_opciones_de_root(app):
+    _con_root(app)
+    app.usuarios.login("dueno", CLAVE)
+    app.usuarios.crear("ana", "temporal-123")
+    app.usuarios.logout()
+    app.usuarios.login("ana", "temporal-123")
+    app.usuarios.cambiar_clave("temporal-123", "ana-clave-nueva")
+    app.usuarios.logout()
+    texto = sesion(app, ["ana", "ana-clave-nueva", "22", "0", "0"])
+    assert "Cambiar mi contraseña" in texto and "Ver la auditoría" not in texto and "Usuarios (ver, crear" not in texto
+
+
+def test_acciones_quedan_a_nombre_de_quien_las_hizo_y_root_las_ve(app):
+    _con_root(app)
+    app.usuarios.login("dueno", CLAVE)
+    app.usuarios.crear("ana", "temporal-123")
+    app.usuarios.logout()
+    app.usuarios.login("ana", "temporal-123")
+    app.usuarios.cambiar_clave("temporal-123", "ana-clave-nueva")
+    app.usuarios.logout()
+    sesion(app, ["ana", "ana-clave-nueva", "17", "2", "0000", "8", "5", "", "0", "0"])        # ana da de alta un producto
+    texto = sesion(app, ["dueno", CLAVE, "22", "5", "ana", "inventario", "", "", "", "", "0", "0"])
+    assert "inventario.registrar" in texto and "ana" in texto
+    assert "íntegra" in sesion(app, ["dueno", CLAVE, "22", "6", "", "0", "0"])
+
+
+def test_root_crea_usuario_y_restablece_desde_la_consola(app):
+    _con_root(app)
+    sesion(app, ["dueno", CLAVE, "22", "4", "2", "beto", "temporal-123", "", "0", "0", "0"])
+    assert [u["usuario"] for u in _listar_como_root(app)] == ["dueno", "beto"]
+
+
+def _listar_como_root(app):
+    app.usuarios.logout()
+    app.usuarios.login("dueno", CLAVE)
+    return app.usuarios.listar()
+
+
+def test_cerrar_sesion_desde_la_consola_termina_el_programa(app):
+    _con_root(app)
+    texto = sesion(app, ["dueno", CLAVE, "22", "3"])
+    assert "Sesión cerrada" in texto and app.sesion is None

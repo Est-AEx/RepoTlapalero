@@ -38,7 +38,7 @@ def test_todas_las_paginas_abren(ventana, qt):
     for i in range(ventana.barra.count()):
         ventana.barra.setCurrentRow(i)
         espera(qt)
-    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Productos", "Configuración"]
+    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Carteras", "Productos", "Configuración", "Intercambio", "Usuarios", "Auditoría"]
 
 
 def test_editar_precio_en_la_tabla_se_guarda(ventana, qt, app):
@@ -181,3 +181,239 @@ def test_la_ventanita_de_alerta_se_construye(ventana, qt, app):
     app.inventario.registrar("0000", 0, minimo=5)
     d = DialogoAlertas(ventana, app.inventario.alertas())
     assert d.t.rowCount() == 1 and d.t.item(0, 4).text() == "AGOTADO"
+
+
+# ------------------------------------------------------------ carteras, facturas, exportación, intercambio
+def test_carteras_muestran_y_filtran(ventana, qt, app):
+    app.clientes.crear(nombre="Ana López", rfc="LOPA800101AB3")
+    app.clientes.crear(nombre="Beto")
+    app.proveedores.crear(nombre="Tubos del Norte")
+    ventana.ir_a("Carteras")
+    p = ventana.pag["Carteras"]
+    assert p.clientes.t.rowCount() == 2 and p.proveedores.t.rowCount() == 1
+    p.clientes.ed_buscar.setText("LOPA")
+    assert p.clientes.t.rowCount() == 1 and p.clientes.t.item(0, 1).text() == "Ana López"
+    p.clientes.ed_buscar.setText("")
+    app.clientes.activar(app.clientes.listar("Beto")[0]["id"], False)
+    p.clientes.refrescar()
+    assert p.clientes.t.rowCount() == 1
+    p.clientes.chk_inactivos.setChecked(True)
+    assert p.clientes.t.rowCount() == 2
+
+
+def test_dialogo_de_registro_no_cierra_con_datos_malos(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.carteras as mc
+    from tlapalero.gui.pages.carteras import DialogoRegistro
+    avisos = []
+    monkeypatch.setattr(mc, "avisar", lambda parent, texto, *a, **k: avisos.append(texto))
+    d = DialogoRegistro(ventana, app.clientes)
+    d.campos["nombre"].setText("Ana")
+    d.campos["rfc"].setText("MAL")
+    d._ok()
+    assert d.result() != 1 and "RFC" in avisos[0]
+    d.campos["rfc"].setText("LOPA800101AB3")
+    d._ok()
+    assert d.result() == 1
+
+
+def test_venta_con_factura_desde_la_gui(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.ventas as mv
+    monkeypatch.setattr(mv, "mostrar_alertas", lambda *a, **k: None)
+    monkeypatch.setattr(mv, "confirmar", lambda *a, **k: False)
+    id_ = app.clientes.crear(nombre="Ana López", rfc="LOPA800101AB3", razon_social="ANA LOPEZ", cp_fiscal="06600")
+    ventana.ir_a("Ventas")
+    p = ventana.pag["Ventas"]
+    p.ed_codigo.setText("0000")
+    p.agregar()
+    p.chk_factura.setChecked(True)
+    assert p.c_cliente.findData(id_) > 0
+    p.c_cliente.setCurrentIndex(p.c_cliente.findData(id_))
+    p.confirmar()
+    v = app.ventas.obtener(1)
+    assert v.tipo == "factura" and v.cliente_id == id_
+    p.refrescar()
+    p.hist["factura"]["chk"].setChecked(False)
+    assert p.hist["factura"]["th"].rowCount() == 1 and p.hist["publico"]["th"].rowCount() == 0
+    assert "1 venta" in p.hist["factura"]["pend"].text()
+
+
+def test_factura_sin_cliente_elegido_avisa_y_no_guarda(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.util as util
+    import tlapalero.gui.pages.ventas as mv
+    avisos = []
+    monkeypatch.setattr(util, "avisar", lambda parent, texto, *a, **k: avisos.append(texto))
+    p = ventana.pag["Ventas"]
+    p.ed_codigo.setText("0000")
+    p.agregar()
+    p.chk_factura.setChecked(True)
+    p.confirmar()
+    assert app.ventas.listar() == [] and avisos and "elige un cliente" in avisos[0]
+
+
+def test_exportar_publico_general_desde_la_gui(ventana, qt, app, monkeypatch, tmp_path):
+    import tlapalero.gui.pages.ventas as mv
+    c = app.ventas.nueva()
+    c.agregar("0000", 2)
+    app.ventas.confirmar(c)
+    monkeypatch.setattr(mv.QInputDialog, "getItem", staticmethod(lambda *a, **k: ("json", True)))
+    monkeypatch.setattr(mv.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "pg"), "")))
+    respuestas = []
+    monkeypatch.setattr(mv, "confirmar", lambda *a, **k: respuestas.append(a[1]) or (len(respuestas) == 1))   # sí al corte, no a abrir
+    ventana.ir_a("Ventas")
+    p = ventana.pag["Ventas"]
+    p.exportar_publico()
+    assert (tmp_path / "pg.json").exists() and len(app.facturacion.cortes()) == 1
+    assert app.facturacion.resumen_pendiente()["publico"]["ventas"] == 0
+
+
+def test_ticket_desde_la_gui(ventana, qt, app, monkeypatch, tmp_path):
+    import tlapalero.gui.pages.ventas as mv
+    c = app.ventas.nueva()
+    c.agregar("0000", 1)
+    v = app.ventas.confirmar(c)
+    monkeypatch.setattr(mv.QInputDialog, "getItem", staticmethod(lambda *a, **k: ("58 mm (texto)", True)))
+    monkeypatch.setattr(mv.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "t.txt"), "")))
+    monkeypatch.setattr(mv, "confirmar", lambda *a, **k: False)
+    ventana.ir_a("Ventas")
+    p = ventana.pag["Ventas"]
+    p.hist["publico"]["chk"].setChecked(False)
+    p.hist["publico"]["th"].selectRow(0)
+    p.ticket("publico")
+    texto = (tmp_path / "t.txt").read_text(encoding="utf-8")
+    assert "NOTA DE VENTA" in texto and max(len(l) for l in texto.splitlines()) <= 32
+
+
+def test_pagina_de_intercambio_abre_y_exporta(ventana, qt, app, monkeypatch, tmp_path):
+    import tlapalero.gui.pages.intercambio as mi
+    ventana.ir_a("Intercambio")
+    p = ventana.pag["Intercambio"]
+    assert set(p.checks) == {"config", "precios", "inventario", "pedidos", "clientes", "proveedores", "negocio", "ventas"}
+    for s in p.checks:
+        p.checks[s].setChecked(s in ("clientes", "negocio"))
+    monkeypatch.setattr(mi.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "p.zip"), "")))
+    monkeypatch.setattr(mi, "confirmar", lambda *a, **k: False)
+    p.exportar()
+    assert set(app.intercambio.leer_manifiesto(tmp_path / "p.zip")["secciones"]) == {"clientes", "negocio"}
+
+
+# ------------------------------------------------------------------ usuarios y auditoría
+CLAVE = "clave-segura-1"
+
+
+def _usuarios_listos(app):
+    app.usuarios.crear_root("dueno", CLAVE)
+    app.usuarios.crear("ana", "temporal-123")
+    app.usuarios.logout()
+    app.usuarios.login("ana", "temporal-123")
+    app.usuarios.cambiar_clave("temporal-123", "ana-clave-nueva")
+    app.usuarios.logout()
+
+
+def test_activar_usuarios_desde_la_gui(ventana, qt, app):
+    from tlapalero.gui.pages.usuarios import DialogoNuevoUsuario
+    assert "Sin usuarios" in ventana.lbl_sesion.text() and not ventana.barra.item(ventana.barra.count() - 1).isHidden()
+    d = DialogoNuevoUsuario(ventana, app, root=True)
+    d.clave.setText(CLAVE)
+    d.repite.setText("otra-distinta")
+    d._ok()
+    assert d.result() != 1 and "no coinciden" in d.error.text() and not app.usuarios.requiere_login
+    d.repite.setText(CLAVE)
+    d._ok()
+    assert d.result() == 1 and app.usuarios.requiere_login
+    ventana.actualizar_sesion()
+    assert "root" in ventana.lbl_sesion.text()
+
+
+def test_login_correcto_incorrecto_y_primer_acceso(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.usuarios as mu
+    from tlapalero.gui.pages.usuarios import DialogoLogin
+    app.usuarios.crear_root("dueno", CLAVE)
+    app.usuarios.crear("beto", "temporal-123")
+    app.usuarios.logout()
+    d = DialogoLogin(ventana, app)
+    d.usuario.setText("dueno")
+    d.clave.setText("mal-mal-mal")
+    d._ok()
+    assert d.result() != 1 and "incorrectos" in d.error.text() and app.sesion is None
+    d.clave.setText(CLAVE)
+    d._ok()
+    assert d.result() == 1 and app.sesion.es_root
+    app.usuarios.logout()
+
+    class Cambio:                                                    # simula el diálogo obligatorio de cambio de clave
+        def __init__(self, *a, **k): pass
+        def exec(self):
+            app.usuarios.cambiar_clave("temporal-123", "beto-clave-nueva")
+            return mu.QDialog.Accepted
+    monkeypatch.setattr(mu, "DialogoCambiarClave", Cambio)
+    monkeypatch.setattr(mu, "avisar", lambda *a, **k: None)
+    d = DialogoLogin(ventana, app)
+    d.usuario.setText("beto")
+    d.clave.setText("temporal-123")
+    d._ok()
+    assert d.result() == 1 and not app.sesion.debe_cambiar_clave
+
+
+def test_primer_acceso_cancelado_cierra_la_sesion(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.usuarios as mu
+    app.usuarios.crear_root("dueno", CLAVE)
+    app.usuarios.crear("beto", "temporal-123")
+    app.usuarios.logout()
+
+    class Cancela:
+        def __init__(self, *a, **k): pass
+        def exec(self): return mu.QDialog.Rejected
+    monkeypatch.setattr(mu, "DialogoCambiarClave", Cancela)
+    monkeypatch.setattr(mu, "avisar", lambda *a, **k: None)
+    d = mu.DialogoLogin(ventana, app)
+    d.usuario.setText("beto")
+    d.clave.setText("temporal-123")
+    d._ok()
+    assert d.result() != 1 and app.sesion is None and "cambiar tu contraseña" in d.error.text()
+
+
+def test_auditoria_visible_solo_para_root(ventana, qt, app):
+    _usuarios_listos(app)
+    audit = next(i for i in range(ventana.barra.count()) if ventana.barra.item(i).text() == "Auditoría")
+    app.usuarios.login("ana", "ana-clave-nueva")
+    ventana.actualizar_sesion()
+    assert ventana.barra.item(audit).isHidden() and "ana" in ventana.lbl_sesion.text()
+    ventana.pag["Usuarios"].refrescar()
+    assert not ventana.pag["Usuarios"].botones["nuevo"].isVisibleTo(ventana)
+    app.usuarios.logout()
+    app.usuarios.login("dueno", CLAVE)
+    ventana.actualizar_sesion()
+    assert not ventana.barra.item(audit).isHidden() and "root" in ventana.lbl_sesion.text()
+    ventana.pag["Usuarios"].refrescar()
+    assert ventana.pag["Usuarios"].t.rowCount() == 2 and ventana.pag["Usuarios"].t.item(0, 1).text() == "dueno"
+
+
+def test_pagina_de_auditoria_filtra_y_verifica(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.usuarios as mu
+    _usuarios_listos(app)
+    app.usuarios.login("ana", "ana-clave-nueva")
+    app.inventario.registrar("0000", 5)
+    app.usuarios.logout()
+    app.usuarios.login("dueno", CLAVE)
+    p = ventana.pag["Auditoría"]
+    p.refrescar()
+    assert p.c_usuario.findData("ana") > 0 and p.t.rowCount() >= 3
+    p.c_usuario.setCurrentIndex(p.c_usuario.findData("ana"))
+    p.ed_accion.setText("inventario")
+    p.refrescar()
+    assert p.t.rowCount() == 1 and p.t.item(0, 3).text() == "inventario.registrar"
+    mensajes = []
+    monkeypatch.setattr(mu, "avisar", lambda parent, texto, *a, **k: mensajes.append(texto))
+    p.verificar()
+    assert "íntegra" in mensajes[0]
+    app.negocio.ejecutar("UPDATE auditoria SET detalle='manipulado' WHERE id=2")
+    p.verificar()
+    assert "alterada" in mensajes[1] and "el 2" in mensajes[1]
+
+
+def test_cerrar_sesion_marca_reinicio(ventana, qt, app):
+    _usuarios_listos(app)
+    app.usuarios.login("dueno", CLAVE)
+    ventana.actualizar_sesion()
+    ventana.cerrar_sesion()
+    assert ventana.reiniciar and app.sesion is None
