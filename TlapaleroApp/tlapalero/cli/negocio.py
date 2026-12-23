@@ -1,0 +1,305 @@
+"""Consola: inventario con alertas y pedidos, ventas y facturas."""
+from __future__ import annotations
+
+from datetime import date
+from typing import Iterable
+
+from ..core.inventario import Alerta, ErrorInventario
+from ..core.ventas import FORMAS_PAGO, ErrorVenta
+
+
+class MenuNegocio:
+    def __init__(self, menu):
+        """``menu`` es el MenuPrincipal (se reutilizan su consola, su tabla y su decorador ``seguro``)."""
+        self.m = menu
+        self.app = menu.app
+        self.io = menu.io
+        self.inv = menu.app.inventario
+        self.ven = menu.app.ventas
+
+    # ---------------------------------------------------------------- avisos
+    def mostrar_alertas(self, alertas: Iterable[Alerta], titulo: str = "ALERTA DE INVENTARIO") -> None:
+        alertas = list(alertas)
+        if not alertas:
+            return
+        self.io.decir("\n  " + "!" * 58)
+        self.io.decir(f"  ⚠  {titulo}: {len(alertas)} producto(s) agregado(s) a la lista de pedidos")
+        for a in alertas:
+            self.io.decir(f"     • {a.texto}  → pedir {a.cantidad_sugerida}")
+        self.io.decir("  " + "!" * 58)
+
+    def aviso_inicio(self) -> None:
+        n = len(self.inv.alertas())
+        if n:
+            self.io.decir(f"\n  ⚠  Hay {n} producto(s) agotados o por agotarse (menú 17 → Lista de pedidos).")
+
+    # ------------------------------------------------------------ inventario
+    def menu_inventario(self) -> None:
+        self.io.menu("INVENTARIO Y PEDIDOS", [
+            ("Ver inventario", self.ver_inventario),
+            ("Dar de alta un producto / registrar conteo", self.alta),
+            ("Entrada o salida de mercancía", self.ajuste),
+            ("Cambiar el mínimo de un producto", self.minimo_producto),
+            ("Definir el mínimo global", self.minimo_global),
+            ("Lista de pedidos (agotados y por agotarse)", self.ver_pedidos),
+            ("Editar un pedido (cantidad / marcar como pedido / quitar)", self.editar_pedido),
+            ("Recibir mercancía de un pedido", self.recibir),
+            ("Exportar la lista de pedidos a CSV", self.exportar_pedidos),
+            ("Historial de movimientos de un producto", self.historial),
+        ])
+
+    def _codigo(self, texto: str = "Código (4 caracteres)") -> str:
+        return self.io.preguntar(texto, obligatorio=True).upper()
+
+    def ver_inventario(self) -> None:
+        solo = self.io.confirmar("¿Solo agotados y por agotarse?", False)
+        filas = self.inv.listar(solo_alertas=solo)
+        self.io.titulo("INVENTARIO")
+        if not filas:
+            self.io.decir("  (sin productos)" if not solo else "  Todo en orden: nada por debajo del mínimo.")
+            return self.io.pausa()
+        marca = {"agotado": "AGOTADO", "bajo": "por agotarse", "ok": ""}
+        self.m._tabla([[f["codigo"], f["descripcion"][:34], f["existencia"],
+                        f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", marca[f["nivel"]]] for f in filas],
+                      ["Código", "Producto", "Exist.", "Mín.", "Estado"])
+        self.io.decir(f"\n  * = mínimo propio del producto; los demás usan el global ({self.inv.minimo_global}).")
+        self.io.pausa()
+
+    def alta(self) -> None:
+        self._seguro(self._alta)
+
+    def _alta(self) -> None:
+        codigo = self._codigo()
+        actual = self.inv.existencia(codigo)
+        self.io.decir(f"  {self.inv.descripcion(codigo)}" + (f"  (existencia actual: {actual})" if actual is not None else ""))
+        existencia = int(self.io.numero("Existencia contada", actual if actual is not None else 0, 0, entero=True))
+        txt = self.io.preguntar("Mínimo propio (Enter = usar el global)")
+        minimo = int(txt) if txt else None
+        a = self.inv.registrar(codigo, existencia, minimo)
+        self.io.decir("  ✓ Guardado.")
+        self.mostrar_alertas([a] if a else [])
+        self.io.pausa()
+
+    def ajuste(self) -> None:
+        self._seguro(self._ajuste)
+
+    def _ajuste(self) -> None:
+        codigo = self._codigo()
+        if not self.inv.controlado(codigo):
+            raise ErrorInventario(f"{codigo} no está en el inventario; dalo de alta primero")
+        self.io.decir(f"  {self.inv.descripcion(codigo)}  (existencia: {self.inv.existencia(codigo)})")
+        delta = int(self.io.numero("Piezas (positivo = entrada, negativo = salida)", entero=True))
+        motivo = self.io.preguntar("Motivo", "ajuste")
+        a = self.inv.ajustar(codigo, delta, motivo)
+        self.io.decir(f"  ✓ Existencia ahora: {self.inv.existencia(codigo)}")
+        self.mostrar_alertas([a] if a else [])
+        self.io.pausa()
+
+    def minimo_producto(self) -> None:
+        self._seguro(self._minimo_producto)
+
+    def _minimo_producto(self) -> None:
+        codigo = self._codigo()
+        txt = self.io.preguntar("Nuevo mínimo (Enter = volver al global)")
+        a = self.inv.fijar_minimo(codigo, int(txt) if txt else None)
+        self.io.decir("  ✓ Guardado.")
+        self.mostrar_alertas([a] if a else [])
+        self.io.pausa()
+
+    def minimo_global(self) -> None:
+        self._seguro(self._minimo_global)
+
+    def _minimo_global(self) -> None:
+        self.io.decir(f"  Mínimo global actual: {self.inv.minimo_global}")
+        self.inv.minimo_global = int(self.io.numero("Nuevo mínimo global", self.inv.minimo_global, 0, entero=True))
+        self.io.decir("  ✓ Guardado (se reevaluó todo el inventario).")
+        self.mostrar_alertas(self.inv.alertas(), "SITUACIÓN ACTUAL")
+        self.io.pausa()
+
+    def ver_pedidos(self) -> None:
+        self.io.titulo("LISTA DE PEDIDOS")
+        filas = self.inv.pedidos()
+        if not filas:
+            self.io.decir("  No hay productos por pedir.")
+            return self.io.pausa()
+        motivo = {"agotado": "AGOTADO", "por_agotarse": "por agotarse"}
+        self.m._tabla([[p["codigo"], p["descripcion"][:34], p["existencia"], p["minimo"], p["cantidad"],
+                        motivo[p["motivo"]], "YA PEDIDO" if p["estado"] == "pedido" else "pendiente"] for p in filas],
+                      ["Código", "Producto", "Exist.", "Mín.", "Pedir", "Motivo", "Estado"])
+        self.io.pausa()
+
+    def editar_pedido(self) -> None:
+        self._seguro(self._editar_pedido)
+
+    def _editar_pedido(self) -> None:
+        codigo = self._codigo()
+        self.io.decir("  1. Cambiar cantidad a pedir\n  2. Marcar como ya pedido al proveedor\n"
+                      "  3. Regresar a pendiente\n  4. Quitar de la lista")
+        op = self.io.preguntar("Opción", obligatorio=True)
+        if op == "1":
+            self.inv.cambiar_cantidad_pedido(codigo, int(self.io.numero("Cantidad a pedir", minimo=1, entero=True)))
+        elif op == "2":
+            self.inv.marcar_pedido(codigo, True)
+        elif op == "3":
+            self.inv.marcar_pedido(codigo, False)
+        elif op == "4":
+            self.inv.quitar_pedido(codigo)
+        else:
+            self.io.decir("  Opción no válida.")
+            return self.io.pausa()
+        self.io.decir("  ✓ Listo.")
+        self.io.pausa()
+
+    def recibir(self) -> None:
+        self._seguro(self._recibir)
+
+    def _recibir(self) -> None:
+        codigo = self._codigo()
+        txt = self.io.preguntar("Piezas recibidas (Enter = la cantidad del pedido)")
+        a = self.inv.recibir(codigo, int(txt) if txt else None)
+        self.io.decir(f"  ✓ Existencia ahora: {self.inv.existencia(codigo)}")
+        self.mostrar_alertas([a] if a else [], "AÚN POR DEBAJO DEL MÍNIMO")
+        self.io.pausa()
+
+    def exportar_pedidos(self) -> None:
+        ruta = self.app.rutas.salidas / "pedidos.csv"
+        n = self.inv.exportar_pedidos_csv(ruta)
+        self.io.decir(f"  ✓ {n} productos exportados a {ruta}")
+        self.io.pausa()
+
+    def historial(self) -> None:
+        self._seguro(self._historial)
+
+    def _historial(self) -> None:
+        codigo = self._codigo()
+        filas = self.inv.movimientos(codigo, 30)
+        if not filas:
+            self.io.decir("  Sin movimientos.")
+            return self.io.pausa()
+        self.m._tabla([[f["fecha"], f["delta"], f["resultante"], f["motivo"], f["referencia"]] for f in filas],
+                      ["Fecha", "Cambio", "Quedó", "Motivo", "Referencia"])
+        self.io.pausa()
+
+    # ---------------------------------------------------------------- ventas
+    def menu_ventas(self) -> None:
+        self.io.menu("VENTAS Y FACTURAS", [
+            ("Nueva venta", self.nueva_venta),
+            ("Ver ventas", self.ver_ventas),
+            ("Generar factura (PDF) de una venta", self.factura),
+            ("Cancelar una venta", self.cancelar),
+            ("Resumen de ventas", self.resumen),
+            ("Datos del negocio e IVA para la factura", self.datos_negocio),
+        ])
+
+    def nueva_venta(self) -> None:
+        self._seguro(self._nueva_venta)
+
+    def _nueva_venta(self) -> None:
+        self.io.titulo("NUEVA VENTA")
+        cot = self.ven.nueva()
+        self.io.decir("  Escribe códigos de 4 caracteres. Enter vacío para terminar.")
+        while True:
+            codigo = self.io.preguntar("Código").upper()
+            if not codigo:
+                break
+            try:
+                cant = int(self.io.numero("Cantidad", 1, 1, entero=True))
+                it = cot.agregar(codigo, cant)
+                hay = self.inv.existencia(codigo)
+                extra = f"   (existencia: {hay})" if hay is not None else ""
+                aviso = "   ⚠ SIN PRECIO" if it["precio_unitario"] <= 0 else ""
+                self.io.decir(f"   + {it['clave_mostrar']}  x{cant}  ${it['precio_unitario']:.2f} = ${it['subtotal']:.2f}{extra}{aviso}")
+            except ValueError as e:
+                self.io.decir(f"   ✗ {e}")
+        if not cot.items:
+            self.io.decir("  Venta vacía: no se guardó nada.")
+            return self.io.pausa()
+        self.io.decir(f"\n  {len(cot.items)} renglón(es)   TOTAL: ${cot.total:,.2f}")
+        if not self.io.confirmar("¿Confirmar la venta?", True):
+            self.io.decir("  Venta descartada.")
+            return self.io.pausa()
+        cliente = self.io.preguntar("Cliente (opcional)")
+        pago = self.io.preguntar(f"Forma de pago ({'/'.join(FORMAS_PAGO)})", "efectivo")
+        try:
+            venta = self.ven.confirmar(cot, cliente=cliente, pago=pago)
+        except ErrorVenta as e:
+            self.io.decir(f"\n   ✗ {e}")
+            if "No alcanza" in str(e) and self.io.confirmar("¿Vender de todos modos (el inventario quedará en negativo)?", False):
+                venta = self.ven.confirmar(cot, cliente=cliente, pago=pago, permitir_sin_existencia=True)
+            else:
+                return self.io.pausa()
+        self.io.decir(f"\n  ✓ Venta {venta.folio_texto} guardada. Total ${venta.total:,.2f}")
+        self.mostrar_alertas(venta.alertas)
+        if self.io.confirmar("¿Generar la factura en PDF?", True):
+            self.io.decir(f"  ✓ PDF: {self.ven.factura_pdf(venta.folio)}")
+        self.io.pausa()
+
+    def ver_ventas(self) -> None:
+        hoy = self.io.confirmar("¿Solo las de hoy?", True)
+        ventas = self.ven.listar(desde=date.today() if hoy else None, limite=100)
+        self.io.titulo("VENTAS")
+        if not ventas:
+            self.io.decir("  Sin ventas.")
+            return self.io.pausa()
+        self.m._tabla([[v.folio_texto, v.fecha, v.cliente[:20], v.pago, f"${v.total:,.2f}",
+                        "" if v.activa else "CANCELADA"] for v in ventas],
+                      ["Folio", "Fecha", "Cliente", "Pago", "Total", ""])
+        self.io.pausa()
+
+    def factura(self) -> None:
+        self._seguro(self._factura)
+
+    def _factura(self) -> None:
+        folio = int(self.io.numero("Folio de la venta", minimo=1, entero=True))
+        self.io.decir(f"  ✓ PDF: {self.ven.factura_pdf(folio)}")
+        self.io.pausa()
+
+    def cancelar(self) -> None:
+        self._seguro(self._cancelar)
+
+    def _cancelar(self) -> None:
+        folio = int(self.io.numero("Folio de la venta a cancelar", minimo=1, entero=True))
+        v = self.ven.obtener(folio)
+        self.io.decir(f"  Venta {v.folio_texto} del {v.fecha} por ${v.total:,.2f} ({len(v.items)} renglones)")
+        if not self.io.confirmar("¿Cancelar y regresar las piezas al inventario?", False):
+            return self.io.pausa()
+        self.ven.cancelar(folio, self.io.preguntar("Motivo (opcional)"))
+        self.io.decir("  ✓ Venta cancelada.")
+        self.io.pausa()
+
+    def resumen(self) -> None:
+        hoy = self.io.confirmar("¿Solo hoy?", True)
+        r = self.ven.resumen(desde=date.today() if hoy else None)
+        self.io.titulo("RESUMEN DE VENTAS" + (" (HOY)" if hoy else ""))
+        self.io.decir(f"  Ventas: {r['ventas']}   Canceladas: {r['canceladas']}")
+        self.io.decir(f"  Total vendido: ${r['total']:,.2f}   Ticket promedio: ${r['ticket_promedio']:,.2f}")
+        for pago, t in r["por_pago"].items():
+            self.io.decir(f"    {pago}: ${t:,.2f}")
+        if r["mas_vendidos"]:
+            self.io.decir("\n  Más vendidos:")
+            self.m._tabla([[p["codigo"], p["descripcion"][:34], p["piezas"], f"${p['importe']:,.2f}"]
+                           for p in r["mas_vendidos"]], ["Código", "Producto", "Piezas", "Importe"])
+        self.io.pausa()
+
+    def datos_negocio(self) -> None:
+        self._seguro(self._datos_negocio)
+
+    def _datos_negocio(self) -> None:
+        d = self.ven.datos_negocio()
+        self.io.decir("  Enter conserva el valor actual. La factura es un comprobante interno, no un CFDI.")
+        self.ven.guardar_datos_negocio(
+            nombre=self.io.preguntar("Nombre del negocio", d["nombre"]),
+            direccion=self.io.preguntar("Dirección", d["direccion"]),
+            telefono=self.io.preguntar("Teléfono", d["telefono"]),
+            rfc=self.io.preguntar("RFC", d["rfc"]),
+            iva_tasa=self.io.numero("Tasa de IVA incluida en los precios (0 = no desglosar, 0.16 = 16 %)", d["iva_tasa"], 0))
+        self.io.decir("  ✓ Guardado.")
+        self.io.pausa()
+
+    # -------------------------------------------------------------- utilidades
+    def _seguro(self, fn) -> None:
+        try:
+            fn()
+        except (ErrorInventario, ErrorVenta, ValueError) as e:
+            self.io.decir(f"\n   ✗ {e}")
+            self.io.pausa()

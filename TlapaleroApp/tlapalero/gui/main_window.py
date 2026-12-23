@@ -7,8 +7,10 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem
 from .pages.ajustes import PaginaAjustes
 from .pages.catalogo import PaginaCatalogo
 from .pages.cotizar import PaginaCotizar
+from .pages.inventario import PaginaInventario
 from .pages.precios import PaginaPrecios
 from .pages.productos import PaginaProductos
+from .pages.ventas import PaginaVentas
 from .util import avisar
 
 ESTILO = """
@@ -60,7 +62,8 @@ class VentanaPrincipal(QMainWindow):
         self.paginas = QStackedWidget()
         raiz.addWidget(self.paginas, 1)
         self.pag = {}
-        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaProductos, PaginaAjustes):
+        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaProductos,
+                      PaginaAjustes):
             p = clase(app)
             self.pag[clase.titulo] = p
             self.paginas.addWidget(p)
@@ -79,6 +82,16 @@ class VentanaPrincipal(QMainWindow):
             pagina = self.paginas.currentWidget()
             if hasattr(pagina, "refrescar"):
                 pagina.refrescar()
+
+    def ir_a(self, titulo: str, pestana: str = "") -> None:
+        """Salta a una página por su título (y opcionalmente a una de sus pestañas)."""
+        for i in range(self.barra.count()):
+            if self.barra.item(i).text() == titulo:
+                self.barra.setCurrentRow(i)
+                break
+        pagina = self.pag.get(titulo)
+        if pestana and hasattr(pagina, "mostrar_pestana"):
+            pagina.mostrar_pestana(pestana)
 
     def bloquear_navegacion(self, bloquear: bool) -> None:
         """Mientras se genera un PDF no se permite editar el catálogo."""

@@ -33,6 +33,11 @@ class Rutas:
         return self.datos / "tlapalero.db"
 
     @property
+    def db_negocio(self) -> Path:
+        """Inventario, pedidos y ventas (separado de los precios para no mezclar respaldos)."""
+        return self.datos / "negocio.db"
+
+    @property
     def respaldos(self) -> Path:
         return self.datos / "respaldos"
 

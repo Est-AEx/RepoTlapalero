@@ -41,6 +41,7 @@ Todo lo que creas o editas vive en la **carpeta de datos** (por defecto `Tlapale
 |---|---|
 | `config.json` | Materiales, subtipos, medidas, restricciones, colores, márgenes, códigos especiales… (mismo formato que `config_data.json` del prototipo) |
 | `tlapalero.db` | Precios (SQLite) e historial de cambios de precio |
+| `negocio.db` | Inventario, lista de pedidos, ventas y datos de la factura (SQLite) |
 | `respaldos/` | Copias automáticas de `config.json` (máx. 30) |
 | `imagenes/` | Fotos que agregues desde la app (tienen prioridad sobre las del prototipo) |
 | `salidas/` | PDFs generados |
@@ -58,6 +59,16 @@ El esquema de códigos (`material` 1 carácter + `subtipo` 2 + `medida` 1) está
 
 Para que un producto nuevo aparezca en los catálogos necesita: un subtipo, las medidas en que existe, y los materiales donde se usa. La GUI lo pide todo en el mismo diálogo.
 
+## Inventario, pedidos, ventas y facturas
+
+Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `core/factura.py`), con consola (menús **17** y **18**) y GUI (pestañas **Ventas** e **Inventario**). Sus datos viven en `data/negocio.db` (aparte de los precios).
+
+- **Inventario con umbral mínimo:** das de alta los productos que quieres controlar (existencia + mínimo propio, o el **mínimo global** que defines). Los demás se venden sin control de existencias.
+- **Alertas:** cuando un producto queda *por agotarse* (existencia ≤ mínimo) o *agotado* (≤ 0) sale una ventanita (en consola, un recuadro de alerta) y el producto entra solo a la **lista de pedidos**, con una cantidad sugerida (llegar al doble del mínimo; editable). Sale solo de la lista si vuelve a superar el mínimo; si ya lo marcaste como «pedido», se queda hasta que lo recibes.
+- **Ventas:** usan la misma búsqueda de códigos y precios que Cotizar. Confirmar una venta es atómico: folio, renglones y descuento de existencias se guardan juntos o no se guarda nada. No se vende un código sin precio; si no alcanza la existencia se pregunta si vender de todos modos (queda en negativo y alerta). Los precios se congelan en la venta. Se puede **cancelar** (regresa las piezas).
+- **Factura:** PDF por folio con tus datos de negocio. Es un **comprobante interno, no un CFDI**. Si fijas una tasa de IVA, se desglosa suponiendo que los precios ya lo incluyen (el total no cambia).
+- **Resumen:** ventas, total, ticket promedio, por forma de pago y más vendidos.
+
 ## Estructura
 
 ```
@@ -66,17 +77,18 @@ TlapaleroApp/
 ├── tlapalero/
 │   ├── paths.py                 # rutas y carpeta de datos
 │   ├── app.py                   # Aplicacion: guardado automático, deshacer, generar PDFs
-│   ├── storage/                 # config_store (JSON atómico + respaldos) · price_store (SQLite) · migrar
+│   ├── storage/                 # config_store (JSON atómico + respaldos) · price_store · negocio_store (SQLite) · migrar
 │   ├── core/                    # LÓGICA SIN print/input (la comparten consola y GUI)
 │   │   ├── catalogo.py          #   códigos, nombres, medidas, colores, validación
 │   │   ├── gestion.py           #   materiales, subtipos, medidas, restricciones, colores…
 │   │   ├── precios.py           #   propuestas (vista previa) → aplicar → deshacer
 │   │   ├── cotizacion.py        #   cotización individual y masiva (PDF/JSON)
+│   │   ├── inventario.py · ventas.py · factura.py   # existencias, alertas, pedidos, ventas, facturas
 │   │   ├── barcodes.py · imagenes.py
 │   │   └── pdf/                 #   catálogo · simplificado · lista de precios
 │   ├── cli/                     # menús de consola
 │   └── gui/                     # PySide6 (Catálogo, Precios, Cotizar, Productos, Configuración)
-└── tests/                       # 57 pruebas
+└── tests/                       # pruebas (ventas/inventario en test_negocio.py)
 ```
 
 Regla de oro: `core/` y `storage/` **nunca** importan `cli/` ni `gui/`. Así consola y GUI no pueden desincronizarse.
@@ -107,6 +119,8 @@ Incluyen **paridad con el prototipo**: los 5 PDFs (catálogo con/sin precios, si
 
 * **Código de barras de subtipo ausente en 34 combinaciones** cuyo texto lleva `¼`, `½` o `¾` (p. ej. «R. BUSH ¾" COBRE M»): Code128 solo admite ASCII. El prototipo tiene el mismo problema; se conservó para no alterar el resultado. Se podría arreglar escribiendo «3/4» en el código de barras.
 * Los tres generadores de PDF conservan el código de dibujo del prototipo (migrado automáticamente) y todavía comparten mucho código repetido; consolidarlos en una sola clase base es el siguiente paso de limpieza.
+- Las pruebas de paridad con los PDFs del prototipo se saltan solas si no existe `BarCodeProyect/` (ya no está en el repo); las demás usan los precios guardados en `data/`.
+- Inventario y ventas: un solo usuario a la vez (SQLite local); no hay devoluciones parciales (se cancela la venta completa) ni compras a proveedor más allá de «recibir pedido».
 * La paridad de PDFs se verificó con una muestra (materiales 0, 3, 7 y A), no con los 1,538 códigos completos.
 * La GUI se probó sin pantalla (capturas y pruebas automáticas); falta probarla a mano en tu WSL.
 * El deshacer del catálogo vale solo durante la sesión actual (los respaldos cubren lo demás).

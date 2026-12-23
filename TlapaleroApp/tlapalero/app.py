@@ -30,6 +30,7 @@ from .core.pdf.simplificado import GeneradorCatalogoSimplificado
 from .paths import PROTOTIPO, Rutas, resolver_rutas
 from .storage.config_store import ConfigStore
 from .storage.migrar import inicializar_datos
+from .storage.negocio_store import NegocioStore
 from .storage.price_store import PriceStore
 
 __all__ = ["Aplicacion", "Cancelado", "FORMATOS_PDF"]
@@ -43,8 +44,10 @@ FORMATOS_PDF = {
 
 
 class Aplicacion:
-    def __init__(self, rutas: Rutas, config_store: ConfigStore, precios: PriceStore, config: dict):
+    def __init__(self, rutas: Rutas, config_store: ConfigStore, precios: PriceStore, config: dict,
+                 negocio: Optional[NegocioStore] = None):
         self.rutas = rutas
+        self.negocio = negocio or NegocioStore(rutas.db_negocio)
         self.config_store = config_store
         self.precios = precios
         self.config = config
@@ -59,6 +62,10 @@ class Aplicacion:
         from .core.precios import ServicioPrecios
         self.gestion = Gestion(self)
         self.servicio_precios = ServicioPrecios(self)
+        from .core.inventario import ServicioInventario
+        from .core.ventas import ServicioVentas
+        self.inventario = ServicioInventario(self)
+        self.ventas = ServicioVentas(self)
 
     # ------------------------------------------------------------ ciclo de vida
     @classmethod
@@ -74,6 +81,7 @@ class Aplicacion:
     def cerrar(self) -> None:
         self.config_store.guardar(self.config)
         self.precios.cerrar()
+        self.negocio.cerrar()
 
     # ----------------------------------------------------------- modificaciones
     def suscribir(self, callback: Callable[[str], None]) -> None:

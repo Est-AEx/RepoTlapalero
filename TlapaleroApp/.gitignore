@@ -7,3 +7,8 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# Datos reales del negocio: ventas, existencias y PDFs generados no deben subirse al repo
+data/negocio.db*
+data/salidas/
+data/respaldos/

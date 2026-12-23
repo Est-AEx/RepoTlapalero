@@ -13,6 +13,7 @@ from ..core.gestion import ErrorGestion
 from ..core.precios import ErrorPrecios
 from ..storage.migrar import exportar_formato_prototipo
 from .io import Consola, Salida
+from .negocio import MenuNegocio
 
 ERRORES = (ErrorGestion, ErrorPrecios, ValueError)
 
@@ -38,12 +39,14 @@ class MenuPrincipal:
         self.g = app.gestion
         self.p = app.servicio_precios
         self.cat = app.catalogo
+        self.negocio = MenuNegocio(self)
 
     # ------------------------------------------------------------------ raíz
     def ejecutar(self) -> None:
         r = self.app.resumen_inicio
         if r:
             self.io.decir(f"\nPrimer arranque: datos importados del prototipo {r}")
+        self.negocio.aviso_inicio()
         self.io.menu("TLAPALERÍA - SISTEMA DE CATÁLOGO (consola)", [
             ("Generar catálogo de códigos de barras", self.generar_catalogo),
             ("Generar cotización", self.cotizacion),
@@ -61,6 +64,8 @@ class MenuPrincipal:
             ("Ver resumen de configuración", self.resumen),
             ("Deshacer último cambio al catálogo", self.deshacer),
             ("Respaldos y exportación", self.menu_respaldos),
+            ("Inventario y pedidos", self.negocio.menu_inventario),
+            ("Ventas y facturas", self.negocio.menu_ventas),
         ], texto_salir="Salir (todo ya está guardado)")
 
     # ------------------------------------------------------------- utilidades

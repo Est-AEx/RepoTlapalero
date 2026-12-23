@@ -45,3 +45,45 @@ def test_generar_lista_no_interactivo(app, tmp_path):
     assert main(["--datos", str(app.rutas.datos), "generar", "--formato", "lista", "--materiales", "0",
                  "--salida", str(destino)]) == 0
     assert destino.exists()
+
+
+# ------------------------------------------------------------ inventario y ventas (menús 17 y 18)
+def test_inventario_alta_ajuste_y_pedidos_desde_consola(app):
+    texto = sesion(app, [
+        "17", "2", "0000", "8", "5", "",                      # alta: existencia 8, mínimo propio 5 (+ pausa)
+        "3", "0000", "-4", "merma", "",                       # salida de 4 -> queda 4 (<= 5): alerta
+        "6", "",                                              # lista de pedidos
+        "0", "0"])
+    assert "ALERTA DE INVENTARIO" in texto and "por agotarse" in texto
+    assert app.inventario.existencia("0000") == 4
+    assert app.inventario.pedidos()[0]["codigo"] == "0000"
+
+
+def test_venta_desde_consola_descuenta_y_genera_factura(app):
+    app.inventario.registrar("0000", 6, minimo=5)
+    texto = sesion(app, [
+        "18", "1", "0000", "2", "", "s", "Juan", "efectivo", "s", "", "0",   # vende 2, confirma, factura
+        "0"])
+    assert "Venta 000001 guardada" in texto and "ALERTA DE INVENTARIO" in texto
+    assert app.inventario.existencia("0000") == 4
+    assert (app.rutas.salidas / "factura_000001.pdf").exists()
+
+
+def test_venta_sin_existencia_pregunta_y_respeta_el_no(app):
+    app.inventario.registrar("0000", 1)
+    sesion(app, ["18", "1", "0000", "3", "", "s", "", "", "n", "", "0", "0"])
+    assert app.inventario.existencia("0000") == 1 and app.ventas.listar() == []
+
+
+def test_cancelar_venta_desde_consola(app):
+    app.inventario.registrar("0000", 10)
+    c = app.ventas.nueva()
+    c.agregar("0000", 3)
+    v = app.ventas.confirmar(c)
+    sesion(app, ["18", "4", str(v.folio), "s", "error", "", "0", "0"])
+    assert app.inventario.existencia("0000") == 10 and not app.ventas.obtener(v.folio).activa
+
+
+def test_error_en_inventario_no_cierra_la_consola(app):
+    texto = sesion(app, ["17", "3", "0000", "", "0", "0"])      # ajustar un producto sin alta
+    assert "no está en el inventario" in texto

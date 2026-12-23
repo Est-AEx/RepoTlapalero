@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import sin_prototipo
+
 pymupdf = pytest.importorskip("pymupdf")
 
 from tlapalero.app import Cancelado  # noqa: E402
@@ -39,6 +41,7 @@ def generar(app, tmp_path, clase, nombre, **kw):
     return tmp_path / f"{nombre}.pdf"
 
 
+@sin_prototipo
 @pytest.mark.parametrize("nombre,clase,kw", [
     ("catalogo", m_cat.GeneradorCatalogo, dict(mostrar_precios=True)),
     ("catalogo_sinprecio", m_cat.GeneradorCatalogo, dict(mostrar_precios=False)),
@@ -51,6 +54,7 @@ def test_pdf_igual_al_del_prototipo(app, tmp_path, nombre, clase, kw):
     assert huellas(ruta) == GOLD["paginas"][nombre]
 
 
+@sin_prototipo
 def test_cotizaciones_iguales_al_prototipo(app, tmp_path):
     for nombre, material in (("cotizacion", None), ("cotizacion_masiva", "3")):
         c = app.nueva_cotizacion(material)

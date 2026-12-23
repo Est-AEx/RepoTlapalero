@@ -18,10 +18,25 @@ def datos(tmp_path):
     return tmp_path / "datos"
 
 
+def _sembrar_precios_de_data(a):
+    """Sin prototipo, usa los precios guardados en TlapaleroApp/data para que las pruebas tengan datos reales."""
+    import sqlite3
+    origen = RAIZ / "data" / "tlapalero.db"
+    if a.precios.contar() or not origen.exists():
+        return
+    con = sqlite3.connect(origen)
+    try:
+        filas = dict(con.execute("SELECT codigo, precio FROM precios"))
+    finally:
+        con.close()
+    a.precios.reemplazar_todo(filas, origen="pruebas")
+
+
 @pytest.fixture
 def app(datos):
-    """Aplicación nueva en una carpeta temporal (importa la config y los precios del prototipo)."""
+    """Aplicación nueva en una carpeta temporal (importa la config y los precios del prototipo si existe)."""
     a = Aplicacion.abrir(datos)
+    _sembrar_precios_de_data(a)
     yield a
     a.cerrar()
 
@@ -32,3 +47,4 @@ def golden():
 
 
 tiene_prototipo = (PROTOTIPO / "precios.json").exists()
+sin_prototipo = pytest.mark.skipif(not tiene_prototipo, reason="paridad con el prototipo: BarCodeProyect ya no está en el repo")
