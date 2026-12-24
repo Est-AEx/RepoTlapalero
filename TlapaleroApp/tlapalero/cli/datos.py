@@ -175,6 +175,64 @@ class MenuDatos:
             self.io.decir(f"  ✓ {self.app.facturacion.deshacer_corte(int(n))} ventas liberadas.")
         self.io.pausa()
 
+    # ================================================================= claves SAT
+    def menu_sat(self) -> None:
+        self.io.menu("CLAVES SAT (para facturar)", [
+            ("Ver las claves sugeridas por material", lambda: self._seguro(self.sat_resumen)),
+            ("Ver la clave de un producto", lambda: self._seguro(self.sat_producto)),
+            ("Ajustar la clave de un material", lambda: self._seguro(lambda: self._sat_fijar("material"))),
+            ("Ajustar la clave de un producto", lambda: self._seguro(lambda: self._sat_fijar("producto"))),
+            ("Quitar un ajuste", lambda: self._seguro(self.sat_quitar)),
+            ("Cobertura y catálogos de consulta", lambda: self._seguro(self.sat_cobertura)),
+        ])
+
+    def sat_resumen(self) -> None:
+        filas = self.app.sat.resumen_por_material()
+        self.m._tabla([[f["material"], f["nombre"][:14], f"{f['clave_tubo']} ({f['confianza_tubo']})",
+                        f"{f['clave_codo']} ({f['confianza_codo']})", f"{f['clave_accesorio']} ({f['confianza_accesorio']})",
+                        f["ajuste_usuario"]] for f in filas],
+                      ["Mat.", "Nombre", "Tubo", "Codo", "Accesorio", "Tu ajuste"])
+        self.io.decir("\n  Confianza: alta = clave comprobada y exacta · media = comprobada pero es la clase más cercana ·\n"
+                      "  baja = no comprobada en el catálogo (la usan distribuidores). Verifica con tu contador antes de timbrar.")
+        self.io.pausa()
+
+    def sat_producto(self) -> None:
+        codigo = self.io.preguntar("Código del producto", obligatorio=True).upper()
+        k = self.app.sat.clave_para(codigo)
+        self.io.decir(f"  {self.app.catalogo.generar_clave_mostrar(codigo)}")
+        self.io.decir(f"  Clave: {k['clave_prod_serv'] or '(sin clave)'}  — {k['descripcion']}\n"
+                      f"  Confianza: {k['confianza']} ({k['origen']})   Unidad: {k['clave_unidad']} {k['unidad']}   Objeto de impuesto: {k['objeto_imp']}")
+        self.io.pausa()
+
+    def _sat_fijar(self, alcance: str) -> None:
+        ref = self.io.preguntar("Material (1 carácter)" if alcance == "material" else "Código del producto", obligatorio=True)
+        clave = self.io.preguntar("Clave de producto o servicio del SAT (8 dígitos)", obligatorio=True)
+        unidad = self.io.preguntar("Clave de unidad (H87 pieza, MTR metro, XRO rollo… Enter = automática)")
+        self.app.sat.fijar(alcance, ref, clave, unidad)
+        self.io.decir("  ✓ Guardado.")
+        self.io.pausa()
+
+    def sat_quitar(self) -> None:
+        aj = self.app.sat.ajustes()
+        if not aj:
+            self.io.decir("  No hay ajustes.")
+            return self.io.pausa()
+        self.m._tabla([[a["alcance"], a["ref"], a["clave"], a["unidad"]] for a in aj], ["Alcance", "Ref.", "Clave", "Unidad"])
+        alcance = self.io.preguntar("Alcance a quitar (material / producto)", obligatorio=True)
+        self.app.sat.quitar(alcance, self.io.preguntar("Referencia", obligatorio=True))
+        self.io.decir("  ✓ Listo.")
+        self.io.pausa()
+
+    def sat_cobertura(self) -> None:
+        from ..core import sat
+        c = self.app.sat.cobertura()
+        self.io.decir("  Productos por confianza de su clave: " + ", ".join(f"{k}: {v}" for k, v in sorted(c.items())))
+        self.io.decir(f"\n  Catálogos de consulta (copia de trabajo verificada el {sat.VERIFICADO}; confirma con el SAT):")
+        self.io.decir("  Regímenes: " + "; ".join(f"{k} {v[0][:26]}" for k, v in list(sat.REGIMENES.items())[:6]) + " …")
+        self.io.decir("  Usos CFDI: " + ", ".join(sat.USOS_CFDI))
+        self.io.decir("  Formas de pago: " + ", ".join(f"{k} {v}" for k, v in sat.FORMAS_PAGO_SAT.items() if k in ("01", "03", "04", "28", "99")))
+        self.io.pausa()
+
     # ============================================================== intercambio
     def menu_intercambio(self) -> None:
         self.io.menu("EXPORTAR / IMPORTAR TODO (paquete .zip)", [

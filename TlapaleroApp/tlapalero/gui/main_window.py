@@ -13,6 +13,7 @@ from .pages.usuarios import PaginaAuditoria, PaginaUsuarios
 from .pages.inventario import PaginaInventario
 from .pages.precios import PaginaPrecios
 from .pages.productos import PaginaProductos
+from .pages.sat import PaginaSAT
 from .pages.ventas import PaginaVentas
 from .util import avisar
 
@@ -66,7 +67,7 @@ class VentanaPrincipal(QMainWindow):
         raiz.addWidget(self.paginas, 1)
         self.pag = {}
         for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaCarteras,
-                      PaginaProductos, PaginaAjustes, PaginaIntercambio, PaginaUsuarios, PaginaAuditoria):
+                      PaginaProductos, PaginaAjustes, PaginaIntercambio, PaginaSAT, PaginaUsuarios, PaginaAuditoria):
             p = clase(app)
             self.pag[clase.titulo] = p
             self.paginas.addWidget(p)
@@ -94,7 +95,9 @@ class VentanaPrincipal(QMainWindow):
         """Muestra quién tiene la sesión y oculta lo que solo ve el root."""
         u, s = self.app.usuarios, self.app.sesion
         self.lbl_sesion.setText("Sin usuarios (modo abierto)   " if not u.requiere_login else
-                                f"👤 {s.usuario if s else '—'}{' (root)' if s and s.es_root else ''}   ")
+                                f"👤 {s.usuario if s else '—'}{' (root)' if s and s.es_root else ''}"
+                                f"{'  ⚠ contraseña provisional: cámbiala' if s and s.clave_provisional else ''}   ")
+        self.lbl_sesion.setStyleSheet("color:#b26a00;font-weight:bold;" if s and s.clave_provisional else "")
         ver_audit = (not u.requiere_login) or bool(s and s.es_root)
         for i in range(self.barra.count()):
             if self.barra.item(i).text() == "Auditoría":

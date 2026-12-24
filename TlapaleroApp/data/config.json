@@ -1431,7 +1431,7 @@
     "C": "C-P-L",
     "D": "C-P-P",
     "E": "C-REG",
-    "F": "MANGUERA",
+    "F": "MNGRS",
     "G": "G-MAT",
     "H": "H-MAT",
     "I": "I-MAT",
@@ -1469,7 +1469,7 @@
     "C": "CONDUIT PVC LIGERO",
     "D": "CONDUIT PVC PESADO",
     "E": "CONDULET REGISTROS ETC",
-    "F": "MANGUERAS VARIAS",
+    "F": "MANGUERAS",
     "G": "NUEVO MATERIAL G",
     "H": "NUEVO MATERIAL H",
     "I": "NUEVO MATERIAL I",
@@ -6923,8 +6923,7 @@
     "por_material": {
       "7": "ppr",
       "8": "galvanizado",
-      "9": "cable",
-      "F": "manguera"
+      "9": "cable"
     }
   },
   "colores": {
@@ -7950,7 +7949,7 @@
         ]
       },
       "F": {
-        "nombre": "MANGUERAS VARIAS",
+        "nombre": "MANGUERAS",
         "fondo": [
           0.95,
           0.95,

@@ -81,6 +81,7 @@ class MenuPrincipal:
             ("Proveedores", lambda: self.datos.menu_cartera(self.app.proveedores)),
             ("Exportar / importar todo (paquete)", self.datos.menu_intercambio),
             ("Usuarios y seguridad", self.seguridad.menu),
+            ("Claves SAT (para facturar)", self.datos.menu_sat),
         ], texto_salir="Salir (todo ya está guardado)")
 
     # ------------------------------------------------------------- utilidades

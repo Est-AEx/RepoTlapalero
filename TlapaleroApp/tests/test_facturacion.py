@@ -66,8 +66,8 @@ def test_exportar_facturas_en_cada_formato(app, tmp_path, formato):
     if formato == "json":
         datos = json.loads(open(r.archivos[0], encoding="utf-8").read())
         fila = datos["Conceptos"][0]
-        assert fila["rfc_receptor"] == "LOPA800101AB3" and fila["forma_pago_sat_sugerida"] == "03"
-        assert fila["importe"] + fila["iva"] == pytest.approx(fila["total_concepto"]) and fila["datos_completos"] == "SI"
+        assert fila["rfc_receptor"] == "LOPA800101AB3" and fila["forma_pago_sat"] == "03"
+        assert fila["importe"] - fila["descuento"] + fila["iva"] == pytest.approx(fila["total_concepto"]) and fila["datos_completos"] == "SI"
         assert datos["Resumen"][0]["total"] == v.total
     if formato == "xlsx":
         from openpyxl import load_workbook
@@ -110,7 +110,7 @@ def test_corte_de_publico_general(app, tmp_path):
     assert r.ventas == 2 and r.corte_id == 1
     datos = json.loads(open(r.archivos[0], encoding="utf-8").read())
     res = datos["Resumen"][0]
-    assert res["total"] == pytest.approx(v1.total + v2.total) and res["rfc_receptor_sugerido"] == "XAXX010101000"
+    assert res["total"] == pytest.approx(v1.total + v2.total) and res["rfc_receptor"] == "XAXX010101000"
     assert res["subtotal"] + res["iva"] == pytest.approx(res["total"])
     assert {p["forma_pago"] for p in datos["PorPago"]} == {"efectivo", "tarjeta"} and len(datos["Ventas"]) == 2
 
@@ -127,7 +127,7 @@ def test_csv_del_corte_genera_un_archivo_por_hoja(app, tmp_path):
     vender(app)
     r = app.facturacion.exportar_publico_general(tmp_path / "corte", "csv")
     nombres = sorted(a.split("/")[-1] for a in r.archivos)
-    assert nombres == ["corte_pordia.csv", "corte_porpago.csv", "corte_resumen.csv", "corte_ventas.csv"]
+    assert nombres == ["corte_conceptos.csv", "corte_pordia.csv", "corte_porpago.csv", "corte_resumen.csv", "corte_ventas.csv"]
 
 
 def test_no_se_cancela_lo_ya_exportado_salvo_forzar(app, tmp_path):

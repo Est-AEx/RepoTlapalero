@@ -85,6 +85,12 @@ Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `co
 - Si se olvida la contraseña del root: `python run_cli.py restablecer-root` (solo desde la computadora del negocio; queda en la auditoría).
 - **Límite actual:** los permisos los aplica la aplicación; no protegen contra quien abra directamente los archivos de datos. La protección completa llega con el servidor (ver `BITACORA.txt`).
 
+## IVA, descuento en efectivo y claves SAT
+
+- Los precios **incluyen IVA** (16 % por defecto) y las ventas **en efectivo llevan 8 % de descuento** (ambos se cambian en *Datos del negocio*). El descuento se calcula por renglón y el ticket muestra Importe, Descuento, Subtotal, IVA y Total.
+- **Claves SAT** (`core/sat.py`, página *Claves SAT*, menú 23): clave de producto por material y tipo de pieza con su nivel de confianza, ajustables por material o producto. Los archivos para facturar incluyen clave, unidad, objeto de impuesto, IVA, forma y método de pago, y para la factura global: receptor genérico, información global sugerida y conceptos agrupados. **Son sugerencias: valídalas con tu contador.**
+- Primer arranque con usuarios: `python run_cli.py sembrar-root-provisional` crea `root` con una contraseña provisional que debes cambiar de inmediato.
+
 ## Estructura
 
 ```

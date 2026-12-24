@@ -68,7 +68,7 @@ class PriceStore:
         self._lock = threading.RLock()
         self._con = sqlite3.connect(self.ruta, check_same_thread=False, isolation_level=None)
         self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.execute("PRAGMA synchronous=NORMAL")
+        self._con.execute("PRAGMA synchronous=FULL")
         self._con.executescript(_ESQUEMA)
 
     def cerrar(self) -> None:

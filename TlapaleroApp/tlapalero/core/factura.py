@@ -108,6 +108,14 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
     y -= 4
     pdf.line(mi, y, ancho - md, y)
     y -= 16
+    if getattr(venta, "descuento", 0) > 0:
+        pdf.setFont("Helvetica", 10)
+        pdf.drawRightString(_COLS["precio"], y, "Importe:")
+        pdf.drawRightString(_COLS["importe"], y, f"${venta.bruto:,.2f}")
+        y -= 14
+        pdf.drawRightString(_COLS["precio"], y, f"Descuento ({venta.descuento / venta.bruto * 100:g}%, pago en efectivo):")
+        pdf.drawRightString(_COLS["importe"], y, f"-${venta.descuento:,.2f}")
+        y -= 16
     tasa = float(negocio.get("iva_tasa") or 0)
     if tasa > 0:
         base = round(venta.total / (1 + tasa), 2)

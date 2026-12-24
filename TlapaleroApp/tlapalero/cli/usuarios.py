@@ -42,6 +42,8 @@ class MenuUsuarios:
                     return False
             self.io.decir(f"\n  Sesión iniciada: {self.app.sesion.usuario}"
                           f"{' (root)' if self.app.sesion.es_root else ''}")
+            if self.app.sesion.clave_provisional:
+                self.io.decir("  ⚠ Tu contraseña es PROVISIONAL y muy fácil de adivinar: cámbiala en 22 → Cambiar mi contraseña.")
             return True
         self.io.decir("  Demasiados intentos.")
         return False

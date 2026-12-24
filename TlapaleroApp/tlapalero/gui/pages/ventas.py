@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QDialo
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QPushButton,
                                QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
-from ...core.ventas import FORMAS_PAGO, ErrorVenta
+from ...core.ventas import ETIQUETAS_PAGO, FORMAS_PAGO, ErrorVenta
 from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
 from .alertas import mostrar_alertas
 from .carteras import DialogoRegistro
@@ -37,12 +37,18 @@ class DialogoNegocio(QDialog):
         self.iva.setDecimals(2)
         self.iva.setSuffix(" %")
         self.iva.setValue(datos["iva_tasa"] * 100)
+        self.descuento = QDoubleSpinBox()
+        self.descuento.setRange(0, 99)
+        self.descuento.setDecimals(2)
+        self.descuento.setSuffix(" %")
+        self.descuento.setValue(datos["descuento_efectivo"] * 100)
         self.ancho = QComboBox()
         self.ancho.addItem("58 mm (~32 caracteres)", 58)
         self.ancho.addItem("80 mm (~48 caracteres)", 80)
         self.ancho.setCurrentIndex(0 if datos["ticket_ancho"] == 58 else 1)
         for et, w in (("Nombre:", self.nombre), ("Dirección:", self.direccion), ("Teléfono:", self.telefono),
                       ("RFC:", self.rfc), ("Código postal:", self.cp), ("IVA incluido en los precios:", self.iva),
+                      ("Descuento por pago en efectivo:", self.descuento),
                       ("Ticket por defecto:", self.ancho)):
             form.addRow(et, w)
         v.addLayout(form)
@@ -55,6 +61,7 @@ class DialogoNegocio(QDialog):
     def valores(self) -> dict:
         return dict(nombre=self.nombre.text(), direccion=self.direccion.text(), telefono=self.telefono.text(),
                     rfc=self.rfc.text(), cp=self.cp.text(), iva_tasa=self.iva.value() / 100,
+                    descuento_efectivo=self.descuento.value() / 100,
                     ticket_ancho=self.ancho.currentData())
 
 
@@ -134,9 +141,10 @@ class PaginaVentas(QWidget):
         d2 = QHBoxLayout()
         self.c_pago = QComboBox()
         for p in FORMAS_PAGO:
-            self.c_pago.addItem(p.capitalize(), p)
+            self.c_pago.addItem(ETIQUETAS_PAGO[p], p)
         self.ed_nota = QLineEdit()
         self.ed_nota.setPlaceholderText("Nota (opcional)")
+        self.c_pago.currentIndexChanged.connect(lambda *_: self._pintar())     # el descuento depende de la forma de pago
         d2.addWidget(QLabel("Pago:"))
         d2.addWidget(self.c_pago)
         d2.addWidget(self.ed_nota, 1)
@@ -256,7 +264,10 @@ class PaginaVentas(QWidget):
                     c.setBackground(ROJO)
                 self.t.setItem(i, j, c)
         self._cargando = False
-        self.lbl_total.setText(f"{len(self.cot.items)} renglón(es) — TOTAL: ${self.cot.total:,.2f}")
+        calc = self.ven.calcular(self.cot, self.c_pago.currentData() or "efectivo")
+        self.lbl_total.setText(f"{len(self.cot.items)} renglón(es) — " + (
+            f"Importe ${calc['bruto']:,.2f} · Descuento efectivo {calc['tasa'] * 100:g}%: -${calc['descuento']:,.2f} — "
+            if calc["descuento"] > 0 else "") + f"TOTAL: ${calc['total']:,.2f}")
         self.b_confirmar.setEnabled(bool(self.cot.items))
 
     @seguro

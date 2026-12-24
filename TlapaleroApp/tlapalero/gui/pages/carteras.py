@@ -3,11 +3,38 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from ...core.carteras import ETIQUETAS
+from ...core.sat import REGIMENES, USOS_CFDI
 from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+
+class CampoCatalogo(QComboBox):
+    """Lista editable del catálogo del SAT (régimen / uso de CFDI): muestra «clave — descripción», entrega la clave."""
+
+    def __init__(self, opciones: dict, actual: str = ""):
+        super().__init__()
+        self.setEditable(True)
+        self.addItem("", "")
+        for k, desc in opciones.items():
+            self.addItem(f"{k} — {desc}", k)
+        self.setText(actual)
+
+    def text(self) -> str:
+        t = self.currentText().strip()
+        i = self.findText(t)
+        if i >= 0:                                   # eligió «clave — descripción» de la lista
+            return self.itemData(i) or ""
+        return t.split()[0].upper() if t else ""     # escribió la clave a mano
+
+    def setText(self, valor: str) -> None:
+        i = self.findData((valor or "").strip().upper())
+        if i >= 0:
+            self.setCurrentIndex(i)
+        else:
+            self.setEditText(valor or "")
+
 
 PISTAS = {"regimen_fiscal": "Clave del SAT, p. ej. 612", "uso_cfdi": "Clave del SAT, p. ej. G03",
           "cp_fiscal": "5 dígitos", "rfc": "12 o 13 caracteres"}
@@ -24,10 +51,15 @@ class DialogoRegistro(QDialog):
         self.resize(520, 120 + 34 * len(cartera.campos))
         v = QVBoxLayout(self)
         form = QFormLayout()
-        self.campos: dict[str, QLineEdit] = {}
+        self.campos: dict[str, QWidget] = {}
         for c in cartera.campos:
-            e = QLineEdit((actual or {}).get(c, ""))
-            if c in PISTAS:
+            if cartera.tabla == "clientes" and c == "regimen_fiscal":
+                e = CampoCatalogo({k: v[0] for k, v in REGIMENES.items()}, (actual or {}).get(c, ""))
+            elif cartera.tabla == "clientes" and c == "uso_cfdi":
+                e = CampoCatalogo(USOS_CFDI, (actual or {}).get(c, ""))
+            else:
+                e = QLineEdit((actual or {}).get(c, ""))
+            if c in PISTAS and isinstance(e, QLineEdit):
                 e.setPlaceholderText(PISTAS[c])
             self.campos[c] = e
             form.addRow(ETIQUETAS.get(c, c) + ":", e)

@@ -214,3 +214,22 @@ def test_cerrar_sesion_desde_la_consola_termina_el_programa(app):
     _con_root(app)
     texto = sesion(app, ["dueno", CLAVE, "22", "3"])
     assert "Sesión cerrada" in texto and app.sesion is None
+
+
+def test_venta_en_efectivo_muestra_el_descuento_en_la_consola(app):
+    app.ventas.guardar_datos_negocio(iva_tasa=0.16, descuento_efectivo=0.08)
+    texto = sesion(app, ["18", "1", "0000", "2", "", "s", "n", "", "efectivo", "n", "n", "", "0", "0"])
+    assert "descuento 8%" in texto and "TOTAL A COBRAR $1,987.20" in texto
+    assert app.ventas.obtener(1).total == 1987.2
+    texto = sesion(app, ["18", "1", "0000", "2", "", "s", "n", "", "tarjeta", "n", "n", "", "0", "0"])
+    assert "TOTAL A COBRAR" not in texto and "descuento 8%" not in texto            # con tarjeta no hay descuento
+    assert app.ventas.obtener(2).total == 2160.0 and app.ventas.obtener(2).descuento == 0
+
+
+def test_menu_de_claves_sat_en_la_consola(app):
+    texto = sesion(app, ["23", "2", "0000", "", "3", "0", "40141901", "", "", "1", "", "0", "0"])
+    assert "40141922" in texto and "Confianza: media (sugerida)" in texto                 # clave sugerida antes del ajuste
+    assert app.sat.clave_para("0000")["clave_prod_serv"] == "40141901" and app.sat.clave_para("0000")["origen"] == "material"
+    assert "Tu ajuste" in texto and "40141901" in texto.split("Tu ajuste", 1)[1]            # y aparece en el resumen por material
+    texto = sesion(app, ["23", "3", "0", "123", "", "", "0", "0"])
+    assert "8 dígitos" in texto                                                             # clave inválida: avisa y no cierra

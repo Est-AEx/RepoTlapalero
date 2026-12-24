@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+# Cuenta de arranque PROVISIONAL, solo para empezar a usar el programa: se crea únicamente con la orden explícita
+# ``python run_cli.py sembrar-root-provisional`` y solo si todavía no hay usuarios. Debe cambiarse cuanto antes.
+ROOT_PROVISIONAL = ("root", "12345")
 MIN_CLAVE = 8
 MAX_INTENTOS = 5
 BLOQUEO_MINUTOS = 5
@@ -41,6 +44,7 @@ class Sesion:
     rol: str
     inicio: str
     debe_cambiar_clave: bool = False
+    clave_provisional: bool = False
 
     @property
     def es_root(self) -> bool:
@@ -115,6 +119,22 @@ class ServicioUsuarios:
     def requiere_login(self) -> bool:
         return self.db.uno("SELECT 1 FROM usuarios LIMIT 1") is not None
 
+    def hay_clave_provisional(self) -> bool:
+        """¿Algún usuario sigue con su contraseña provisional? (el servidor de red NO debe arrancar así)."""
+        return self.db.uno("SELECT 1 FROM usuarios WHERE clave_provisional=1 AND activo=1") is not None
+
+    def sembrar_root_provisional(self) -> str:
+        """Crea ``root`` con la contraseña provisional conocida. Solo con la orden explícita de consola y sin usuarios."""
+        usuario, clave = ROOT_PROVISIONAL
+        with self.db.transaccion():
+            if self.requiere_login:
+                raise ErrorAuth("Ya hay usuarios creados: no se puede sembrar el root provisional")
+            cur = self.db.ejecutar("INSERT INTO usuarios(usuario, clave_hash, rol, creado, clave_provisional) "
+                                   "VALUES(?,?, 'root', ?, 1)", (usuario, hashear_clave(clave), utc_texto()))
+            self._aud("usuarios.activar", cur.lastrowid, f"root PROVISIONAL «{usuario}» creado; cambiar su contraseña cuanto antes",
+                      actor=(None, "(consola local)"))
+        return usuario
+
     def hay_root(self) -> bool:
         return self.db.uno("SELECT 1 FROM usuarios WHERE rol='root'") is not None
 
@@ -161,7 +181,7 @@ class ServicioUsuarios:
         if self.requiere_login:
             self.app.exigir("ver los usuarios", solo_root=True)
         return [{k: f[k] for k in ("id", "usuario", "rol", "activo", "creado", "ultimo_acceso",
-                                   "debe_cambiar_clave", "bloqueado_hasta")}
+                                   "debe_cambiar_clave", "bloqueado_hasta", "clave_provisional")}
                 for f in self.db.consultar("SELECT * FROM usuarios ORDER BY (rol='root') DESC, usuario COLLATE NOCASE")]
 
     def restablecer_clave(self, id_: int, nueva: str) -> None:
@@ -172,7 +192,8 @@ class ServicioUsuarios:
         propio = self.app.sesion is not None and self.app.sesion.usuario_id == id_
         with self.db.transaccion():
             self.db.ejecutar("UPDATE usuarios SET clave_hash=?, debe_cambiar_clave=?, intentos_fallidos=0, "
-                             "bloqueado_hasta=NULL WHERE id=?", (hashear_clave(nueva), 0 if propio else 1, id_))
+                             "bloqueado_hasta=NULL, clave_provisional=0 WHERE id=?",
+                             (hashear_clave(nueva), 0 if propio else 1, id_))
             self._aud("usuarios.restablecer_clave", id_, f"contraseña restablecida a «{u['usuario']}»")
 
     def activar(self, id_: int, activo: bool) -> None:
@@ -193,8 +214,8 @@ class ServicioUsuarios:
             raise ErrorAuth("Todavía no hay usuario root")
         validar_clave(nueva, f["usuario"])
         with self.db.transaccion():
-            self.db.ejecutar("UPDATE usuarios SET clave_hash=?, debe_cambiar_clave=1, intentos_fallidos=0, bloqueado_hasta=NULL "
-                             "WHERE id=?", (hashear_clave(nueva), f["id"]))
+            self.db.ejecutar("UPDATE usuarios SET clave_hash=?, debe_cambiar_clave=1, intentos_fallidos=0, bloqueado_hasta=NULL, "
+                             "clave_provisional=0 WHERE id=?", (hashear_clave(nueva), f["id"]))
             self._aud("auth.restablecer_root_local", f["id"], f"contraseña de «{f['usuario']}» restablecida desde la consola local",
                       actor=(None, "(consola local)"))
         return f["usuario"]
@@ -223,7 +244,8 @@ class ServicioUsuarios:
             raise ErrorAuth("Usuario o contraseña incorrectos")
         self.db.ejecutar("UPDATE usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL, ultimo_acceso=? WHERE id=?",
                          (ahora, f["id"]))
-        self.app.sesion = Sesion(f["id"], f["usuario"], f["rol"], ahora, bool(f["debe_cambiar_clave"]))
+        self.app.sesion = Sesion(f["id"], f["usuario"], f["rol"], ahora, bool(f["debe_cambiar_clave"]),
+                                 bool(f["clave_provisional"]))
         self._aud("auth.login", f["id"], "inicio de sesión")
         return self.app.sesion
 
@@ -245,7 +267,8 @@ class ServicioUsuarios:
         if nueva == actual:
             raise ErrorAuth("La contraseña nueva debe ser distinta de la actual")
         with self.db.transaccion():
-            self.db.ejecutar("UPDATE usuarios SET clave_hash=?, debe_cambiar_clave=0 WHERE id=?",
+            self.db.ejecutar("UPDATE usuarios SET clave_hash=?, debe_cambiar_clave=0, clave_provisional=0 WHERE id=?",
                              (hashear_clave(nueva), s.usuario_id))
             s.debe_cambiar_clave = False
+            s.clave_provisional = False
             self._aud("usuarios.cambiar_clave", s.usuario_id, "cambió su propia contraseña")

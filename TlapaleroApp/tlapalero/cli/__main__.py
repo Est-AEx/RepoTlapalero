@@ -20,11 +20,23 @@ def main(argv=None) -> int:
     g.add_argument("--materiales", default="", help="'7-C', '0,7,A' o vacío para todos")
     g.add_argument("--sin-precios", action="store_true")
     g.add_argument("--salida")
+    sub.add_parser("sembrar-root-provisional", help="Crea el usuario root provisional (solo si aún no hay usuarios)")
     sub.add_parser("restablecer-root", help="Recupera el acceso del root si olvidó su contraseña (solo desde esta computadora)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
     app = Aplicacion.abrir(args.datos)
     try:
+        if args.cmd == "sembrar-root-provisional":
+            from ..core.usuarios import ROOT_PROVISIONAL, ErrorAuth
+            try:
+                usuario = app.usuarios.sembrar_root_provisional()
+            except ErrorAuth as e:
+                print(f"✗ {e}")
+                return 1
+            print(f"✓ Usuario root provisional creado: usuario «{usuario}», contraseña «{ROOT_PROVISIONAL[1]}».\n"
+                  "  ⚠ Es una contraseña PROVISIONAL y muy fácil de adivinar. Cámbiala en cuanto entres\n"
+                  "    (menú 22 → Cambiar mi contraseña) y, desde luego, ANTES de poner el programa en una red o en la nube.")
+            return 0
         if args.cmd == "restablecer-root":
             from .io import Consola
             from .usuarios import restablecer_root_consola

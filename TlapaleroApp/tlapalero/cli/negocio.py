@@ -228,6 +228,10 @@ class MenuNegocio:
                 return self.io.pausa()
         cliente = self.io.preguntar("Nombre del cliente (opcional)") if not factura else ""
         pago = self.io.preguntar(f"Forma de pago ({'/'.join(FORMAS_PAGO)})", "efectivo")
+        calc = self.ven.calcular(cot, pago)
+        if calc["descuento"] > 0:
+            self.io.decir(f"  Pago en efectivo: descuento {calc['tasa'] * 100:g}%  -${calc['descuento']:,.2f}"
+                          f"  →  TOTAL A COBRAR ${calc['total']:,.2f}")
         args = dict(cliente=cliente, pago=pago, factura=factura, cliente_id=cliente_id)
         try:
             venta = self.ven.confirmar(cot, **args)
@@ -330,7 +334,8 @@ class MenuNegocio:
             rfc=self.io.preguntar("RFC", d["rfc"]),
             cp=self.io.preguntar("Código postal del negocio", d["cp"]),
             ticket_ancho=int(self.io.numero("Ancho de ticket por defecto en mm (58 u 80)", d["ticket_ancho"], 58, entero=True)),
-            iva_tasa=self.io.numero("Tasa de IVA incluida en los precios (0 = no desglosar, 0.16 = 16 %)", d["iva_tasa"], 0))
+            iva_tasa=self.io.numero("Tasa de IVA incluida en los precios (0 = no desglosar, 0.16 = 16 %)", d["iva_tasa"], 0),
+            descuento_efectivo=self.io.numero("Descuento por pago en efectivo (0 = ninguno, 0.08 = 8 %)", d["descuento_efectivo"], 0))
         self.io.decir("  ✓ Guardado.")
         self.io.pausa()
 

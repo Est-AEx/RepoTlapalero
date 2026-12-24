@@ -127,6 +127,13 @@ CREATE TABLE IF NOT EXISTS auditoria (        -- solo se AGREGA: nunca se edita 
 CREATE INDEX IF NOT EXISTS idx_aud_fecha ON auditoria(fecha_utc);
 CREATE INDEX IF NOT EXISTS idx_aud_usuario ON auditoria(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_aud_accion ON auditoria(accion);
+CREATE TABLE IF NOT EXISTS sat_claves (       -- ajustes del usuario a las claves SAT sugeridas
+    alcance  TEXT NOT NULL,                  -- 'material' | 'producto'
+    ref      TEXT NOT NULL,                  -- 1.er carácter del código, o el código completo
+    clave    TEXT NOT NULL,                  -- ClaveProdServ (8 dígitos)
+    unidad   TEXT NOT NULL DEFAULT '',       -- ClaveUnidad opcional (si vacío, se calcula)
+    PRIMARY KEY (alcance, ref)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cortes (          -- cortes de «público general» ya exportados para facturar
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha       TEXT NOT NULL,
@@ -138,7 +145,7 @@ CREATE TABLE IF NOT EXISTS cortes (          -- cortes de «público general» y
 );
 """
 
-VERSION_ESQUEMA = 3
+VERSION_ESQUEMA = 4
 
 
 def ahora() -> str:
@@ -154,7 +161,7 @@ class NegocioStore:
         self._con = sqlite3.connect(self.ruta, check_same_thread=False, isolation_level=None)
         self._con.row_factory = sqlite3.Row
         self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.execute("PRAGMA synchronous=NORMAL")
+        self._con.execute("PRAGMA synchronous=FULL")
         self._con.executescript(_ESQUEMA)
         self._migrar()
 
@@ -175,6 +182,13 @@ class NegocioStore:
             self.set_meta("esquema", "2")
         if version < 3:                      # usuarios y auditoría: las tablas las crea _ESQUEMA
             self.set_meta("esquema", "3")
+        if version < 4:                      # contraseña provisional, descuento en efectivo, claves SAT
+            for tabla, col, ddl in (("usuarios", "clave_provisional", "INTEGER NOT NULL DEFAULT 0"),
+                                    ("ventas", "descuento", "REAL NOT NULL DEFAULT 0"),
+                                    ("venta_items", "descuento", "REAL NOT NULL DEFAULT 0")):
+                if col not in {f["name"] for f in self.consultar(f"PRAGMA table_info({tabla})")}:
+                    self.ejecutar(f"ALTER TABLE {tabla} ADD COLUMN {col} {ddl}")
+            self.set_meta("esquema", "4")
 
     def cerrar(self) -> None:
         with self._lock:

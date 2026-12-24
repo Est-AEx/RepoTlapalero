@@ -13,7 +13,10 @@ INDICE
        exportacion para facturar y DISEÑO multiusuario / nube
   004  Fase 1 del diseño: usuarios, login, root y auditoria; recuperacion de
        emergencia; medicion de rendimiento (¿C?)
+  005  Root provisional, IVA 16 % + descuento 8 % en efectivo, claves SAT de
+       Mexico, factura global y ANALISIS de lenguajes / sincronizacion
   --   DISEÑO: multiusuario, usuario root, auditoria y nube (detalle)
+  --   ANALISIS: ¿C u otro lenguaje para sincronizar? (2026-12-23)
   --   Pendientes y preguntas abiertas
 
 
@@ -305,6 +308,113 @@ RENDIMIENTO (medido con cProfile, 1538 codigos)
     pruebas de paridad contra el prototipo y el riesgo no compensa hoy.
 
 
+--------------------------------------------------------------------------------
+ENTRADA 005 · 2026-12-23 · Root provisional, IVA/descuento, claves SAT y analisis de sincronizacion
+--------------------------------------------------------------------------------
+PEDIDO
+  1. Dejar un root PROVISIONAL (usuario root, contraseña 12345) "solo por ahora"
+     y que despues pueda cambiar su contraseña.
+  2. Respuestas al diseño: al menos 6 computadoras a la vez; servidor en una
+     computadora propia (luego quiza nube); el programa SIEMPRE necesita
+     conexion (sin modo offline); si alguien no estaba en linea, al conectarse
+     debe sincronizarse todo antes de poder hacer cualquier cosa. La matriz de
+     permisos "solo root" se aprueba tal como se propuso.
+  3. IVA 16 % ya incluido en todos los precios; las ventas en EFECTIVO llevan
+     8 % de descuento.
+  4. Claves SAT "segun las que se manejan en Mexico".
+  5. Analizar si C u otro lenguaje agilizarian la sincronizacion y las
+     interconexiones.
+HECHO
+  Root provisional (core/usuarios.py, cli/__main__.py)
+  - python run_cli.py sembrar-root-provisional : crea root / 12345 SOLO si aun
+    no hay usuarios. La contraseña queda marcada como PROVISIONAL (no obliga a
+    cambiarla, pero hay aviso en el login de consola, en la barra de estado de
+    la GUI y en la pagina Usuarios). Al cambiarla se quita la marca.
+  - Por qué solo con una orden explicita y no "de fabrica": una contraseña por
+    defecto igual para todas las instalaciones es una vulnerabilidad clasica.
+    Las vias normales siguen exigiendo 8+ caracteres. hay_clave_provisional()
+    queda para que el futuro servidor de red NO arranque mientras exista.
+  - No pude crearlo en tu base de datos (esta en tu computadora): hay que
+    correr ese comando una vez.
+  IVA y descuento en efectivo (core/ventas.py)
+  - iva_tasa por defecto 0.16 y descuento_efectivo por defecto 0.08
+    (configurables en "Datos del negocio"). Los precios incluyen IVA.
+  - El descuento aplica solo con pago "efectivo" y se calcula POR RENGLON
+    (redondeado a centavos); la venta guarda importe, descuento y total.
+    El IVA se desglosa sobre el total ya descontado.
+  - Nueva forma de pago "tarjeta_debito" (el SAT distingue credito 04 y
+    debito 28). Las ventas viejas con "tarjeta" siguen siendo credito.
+  - Ticket y nota carta muestran: Importe, Desc. efectivo 8 %, Subtotal, IVA,
+    Total. La GUI y la consola muestran el total a cobrar con descuento ANTES
+    de confirmar y cambia al elegir otra forma de pago.
+  - Migracion automatica a esquema 4.
+  Claves SAT (core/sat.py, pagina "Claves SAT", menu 23)
+  - Catalogos de trabajo: regimen fiscal, uso de CFDI, forma de pago, unidad,
+    receptor generico y nodo "informacion global" (periodicidad/mes/año).
+  - Clave de producto por material y tipo de pieza (tubo / codo / accesorio),
+    con CONFIANZA visible:
+      comprobadas contra el catalogo SAT (Anexo 20 v4.0):
+        40141700 Material de ferreteria y accesorios (conexiones en general)
+        40141751 Codos (de tuberia)
+        40141922 / 40141914 / 40141911 conductos de cobre / plastico / acero
+        26121600 Cables electricos y accesorios
+      conduit (39131720 acero, 39131706 PVC): las usan distribuidores
+        mexicanos en sus fichas, NO comprobadas en el catalogo -> confianza BAJA.
+  - Ajustes del usuario por material o por producto (prevalecen sobre lo
+    sugerido). Unidades: H87 pieza, MTR metro (tramos por pieza), XRO rollo.
+  - La exportacion para facturar ahora trae clave, descripcion, confianza,
+    unidad, objeto de impuesto (02), IVA (002, tasa 0.160000), forma de pago
+    SAT, metodo PUE, lugar de expedicion, y AVISA si hay claves de confianza
+    baja o productos sin clave.
+  - Clientes: regimen y uso de CFDI se eligen de una lista del catalogo; se
+    avisa (sin bloquear) si no estan en el catalogo, si el uso no corresponde
+    al regimen o si el regimen no corresponde a persona fisica/moral del RFC.
+  Factura global de publico en general (core/facturacion.py)
+  - Resumen con los datos del receptor (XAXX010101000, PUBLICO EN GENERAL,
+    regimen 616, uso S01, CP = el del negocio), informacion global sugerida
+    (periodicidad / meses / año), hoja de CONCEPTOS agrupados por clave SAT y
+    unidad (asi suele capturarse), por dia, por forma de pago y por venta.
+    Importe, descuento, subtotal e IVA cuadran al centavo con el total.
+  Durabilidad
+  - Las dos bases (negocio y precios) ahora usan synchronous=FULL: cada venta
+    se fuerza a disco antes de confirmarse. Antes (NORMAL) un apagon podia
+    perder las ultimas ventas. Hay prueba que lo vigila.
+PROBADO
+  - 209 pruebas pasan, 7 se saltan. Nuevas: descuento solo en efectivo,
+    redondeo por renglon, ticket 58/80 y nota con descuento, exportacion con
+    IVA sobre base descontada, corte con informacion global y conceptos
+    agrupados, claves SAT y ajustes, avisos del cliente, root provisional,
+    comando de consola, pantallas de GUI y consola.
+  - Capturas de GUI y tickets revisadas a ojo; el ticket cuadra al centavo
+    (7,260.00 - 580.80 = 6,679.20; 6,679.20 / 1.16 = 5,757.93 + IVA 921.27).
+  - Verificacion en fuentes publicas (2026-12-22): datos del receptor de la
+    factura global, nodo informacion global, claves de producto, unidades.
+DESCUBIERTO / PUNTOS A CONFIRMAR CON EL CONTADOR
+  - "Ya te lo habia comentado antes": el descuento del 8 % NO estaba en esta
+    conversacion ni en mis notas, asi que lo implemente con la interpretacion
+    mas simple. SUPUESTOS a confirmar: (a) aplica a todo el ticket y a todos
+    los productos; (b) se calcula sobre el precio con IVA incluido y el IVA se
+    recalcula sobre lo descontado; (c) aplica tambien a ventas CON FACTURA
+    pagadas en efectivo (en el CFDI aparece como descuento por concepto);
+    (d) no se acumula con otras promociones.
+  - Si el negocio estuviera en la franja fronteriza el IVA podria ser 8 %;
+    se uso 16 % como se indico.
+  - Los catalogos del SAT NO son estables: dos fuentes consultadas se
+    contradicen sobre que claves de regimen existen (p. ej. 630). Por eso el
+    modulo avisa y no bloquea. Fecha de verificacion visible en pantalla.
+  - Para tubos y conexiones el catalogo SAT NO trae clave especifica (solo
+    clase), por eso la confianza es "media" para tubos y "alta" solo cuando la
+    clave existe y describe la pieza (codos, cables, ferreteria en general).
+  - 422 codigos pertenecen a los materiales marcador G-Z (casillas libres):
+    no llevan clave hasta que se creen productos en ellos.
+  - La clave "XRO" (rollo) no se pudo comprobar en el catalogo SAT: confianza
+    media; ajustala si tu timbrador la rechaza.
+  - Las claves se resuelven AL EXPORTAR (con la configuracion de ese momento),
+    no se congelan en la venta.
+  - Sigue pendiente: IVA exento / tasa 0 por producto; descuentos distintos
+    por cliente; devoluciones parciales.
+
+
 ================================================================================
 DISEÑO: multiusuario, usuario root, auditoria y nube  (SOLO DISEÑO, NO HECHO)
 ================================================================================
@@ -443,19 +553,155 @@ las mismas funciones, pero sabiendo quien hizo que; un root que ve todo.
                monitoreo.
    F6          paneles de root: usuarios, auditoria, respaldos.
 
-11. PREGUNTAS ABIERTAS PARA EL USUARIO
+11. PREGUNTAS (respondidas el 2026-12-23 salvo las marcadas "abierta")
    a) ¿Cuantas personas/cajas trabajaran a la vez, y en una o varias
       sucursales?
+      RESPUESTA: minimo 6 computadoras a la vez. (abierta: ¿todas en el mismo
+      local o en lugares distintos? Cambia como se conectan, ver ANALISIS.)
    b) ¿Debe poder venderse si se cae internet? (decide si hace falta modo
       offline).
+      RESPUESTA: NO hay modo offline. Siempre en linea; al reconectar se
+      sincroniza todo antes de poder operar.
    c) ¿Primero servidor en la tlapaleria (PC propia) o directo a la nube
       rentada?
+      RESPUESTA: PC propia como servidor; si no rinde, se pasa a la nube.
    d) Matriz de permisos: ¿esta bien la propuesta del punto 4, o hay algo mas
       que solo deba hacer el root (p. ej. cambiar precios, dar de baja
       productos, cancelar ventas)?
+      RESPUESTA: aprobada tal como esta (entrada 004).
    e) ¿Mas de un usuario con rol administrador, o realmente uno solo (root)?
    f) ¿Cuanto tiempo se debe conservar la bitacora de auditoria?
    g) ¿Quieres corte de caja por usuario/turno?
+
+
+================================================================================
+ANALISIS (2026-12-23): ¿C u otro lenguaje para sincronizar y conectar?
+================================================================================
+CONCLUSION CORTA
+  No. El lenguaje no es el cuello de botella; con 6 computadoras la carga es
+  minuscula. Lo que decide si la sincronizacion funciona bien es el DISEÑO
+  (consistencia, eventos en tiempo real, tolerancia a cortes) y la
+  DISPONIBILIDAD DEL SERVIDOR. Recomendacion: seguir en Python, reutilizando
+  el nucleo y sus pruebas, y medir con 6-10 clientes simulados en vez de
+  suponer.
+
+1. LA CARGA REAL
+   - 6 cajas, una venta cada 20-60 s en hora pico => menos de 0.3 ventas/s.
+     Aun con 5 consultas de pantalla por segundo por caja son ~30 peticiones/s.
+   - Medicion del nucleo actual (un proceso, un hilo, con auditoria, descuento
+     y guardado forzado a disco, en el entorno de pruebas):
+         confirmar venta de 3 renglones   ~2,700-3,400 /s  (0.3-0.4 ms)
+         venta de 10 renglones            ~1,800 /s
+         ajuste de inventario             ~6,000 /s
+         listar inventario (40 prod.)     ~9,000 /s
+         precio + nombre de catalogo      ~226,000 /s (en memoria)
+         listar 500 ventas                ~100 /s    (≈10 ms; el mas lento)
+         exportar corte (550 ventas)      ~14 /s     (74 ms)
+     CUIDADO: el disco de pruebas casi no cobra por forzar escritura. En una
+     PC real cada venta tardara varios milisegundos (SSD) o decenas (disco
+     duro). Aun asi, 30 ms por venta = 33 ventas/s, >100 veces lo necesario.
+   - Lo unico realmente pesado es generar el catalogo completo en PDF (~50 s de
+     CPU): debe correr en SEGUNDO PLANO (otro proceso), no dentro del servidor
+     que atiende las cajas.
+
+2. COMPARACION DE LENGUAJES (para la parte de red y sincronizacion)
+   Python (FastAPI/uvicorn + asyncio)  <- RECOMENDADO
+     + reutiliza el 100 % del nucleo (inventario, ventas, auditoria, SAT) y sus
+       209 pruebas; ya hay usuarios, permisos y auditoria
+     + miles de peticiones simples por segundo por nucleo; sobra 100x
+     - el servidor usa un solo nucleo para codigo Python (irrelevante a esta
+       escala; los trabajos pesados se mandan a procesos aparte)
+   Go
+     + muy bueno para servidores de red, un solo ejecutable, poca memoria
+     - habria que REESCRIBIR el nucleo y las pruebas; ganancia inutil a 6 clientes
+   Rust
+     + el mas rapido y seguro; - curva alta y reescritura total; sin beneficio aqui
+   C / C++
+     - cero beneficio medible y RIESGO: un servicio expuesto en red con datos
+       fiscales, escrito sin red de seguridad de memoria, es lo peor de los mundos
+   Node.js / TypeScript
+     + buen soporte de WebSocket; - reescritura; no mejora lo que importa
+   Elixir / Erlang
+     + lo mejor para difundir eventos a miles de clientes; - excesivo para 6
+   Donde SI podria entrar codigo compilado: nada ahora. Si algun dia hay un
+   punto caliente medido, se usa una libreria ya compilada o un trabajador
+   aparte; no se reescribe el sistema.
+
+3. COMO SE SINCRONIZA EN TIEMPO REAL (diseño)
+   a) Arquitectura "servidor delgado sobre el nucleo actual"
+        - Un servidor (FastAPI) mantiene UNA instancia de Aplicacion. Todas las
+          lecturas y escrituras de todos pasan por ahi, en orden: esto elimina
+          el problema de dos programas escribiendo el mismo archivo.
+        - Los clientes (GUI/consola) ya no abren los archivos: llaman al
+          servidor. Escrituras = llamadas a los mismos servicios (inventario,
+          ventas...). Lecturas del catalogo/precios: copia local en memoria que
+          el servidor mantiene al dia.
+        - SQLite (modo WAL) alcanza para 6 clientes SI SOLO el servidor la
+          toca. PostgreSQL deja de ser necesario por ahora (se vuelve a evaluar
+          si se pasa a la nube con mas de un servidor o mas de ~30 usuarios).
+          Esto SIMPLIFICA el plan anterior (F2).
+   b) Empuje en tiempo real: canal WebSocket por cliente. Cada cambio publica un
+      evento {numero, tipo, entidad, id}. La tabla de AUDITORIA ya numera cada
+      cambio (id creciente): sirve como bitacora de cambios para sincronizar,
+      sin construir otra estructura.
+   c) Conexion y reconexion ("sincronizar antes de operar"):
+        1. el cliente inicia sesion y recibe el numero de cambio actual;
+        2. si tenia datos de antes, pide "dame lo que cambio desde el N" (o
+           descarga todo si esta muy atrasado);
+        3. hasta terminar, la pantalla esta BLOQUEADA ("Sincronizando…");
+        4. latido cada ~15 s: si se corta, aparece "SIN CONEXION – no se puede
+           operar" y no se permite vender; al volver se repite 2-3.
+   d) Garantias que hay que programar (aqui esta el trabajo real):
+        - Llave de idempotencia en cada escritura: si la respuesta se pierde y
+          la cajera repite, NO se registra dos veces la venta.
+        - Folios y descuento de existencias solo en el servidor (ya son
+          atomicos en una transaccion).
+        - Version por fila en precios, clientes y catalogo: si dos personas
+          editan lo mismo, la segunda ve "alguien mas lo cambio".
+        - Horas siempre del servidor (UTC).
+        - Trabajos pesados (PDF del catalogo) en un proceso aparte con aviso al
+          terminar.
+
+4. SERVIDOR EN UNA COMPUTADORA PROPIA (lo que decide la confiabilidad)
+   - Es un PUNTO UNICO DE FALLA: sin modo offline, si esa PC se apaga nadie
+     vende. Mitigaciones: no-break (UPS), desactivar suspension/hibernacion,
+     reinicio automatico al volver la luz (BIOS), arrancar el servicio solo,
+     respaldo diario a otro disco y otra ubicacion, y un procedimiento escrito
+     para restaurar en otra PC en menos de 30 minutos (probarlo de verdad).
+   - Mejor que sea Linux o Windows (no WSL2 como servidor: su red NAT complica
+     el acceso desde otras PCs y no arranca solo con la maquina).
+   - Si las 6 PCs estan en el MISMO local: se conectan por la red local; ni
+     siquiera necesitan internet para vender (un corte de internet no afecta).
+     Es lo mas rapido y confiable.
+   - Si alguna esta en OTRO lugar: usar una red privada (Tailscale o
+     WireGuard) en vez de abrir puertos del router; muchos proveedores de
+     internet no dan IP publica (CGNAT) y el VPN lo resuelve.
+   - Cifrar el trafico (HTTPS/WSS o el cifrado del VPN) porque viajan
+     contraseñas y datos fiscales.
+   - El servidor debe negarse a abrirse a la red mientras exista una
+     contraseña provisional (hay_clave_provisional()).
+   - Pasar a la nube despues es mover el mismo servidor y la carpeta de datos.
+
+5. RUTA REVISADA (reemplaza F2-F4 del punto 10; mas corta que la anterior)
+   F2'  Servidor: API sobre el nucleo (sesiones, permisos, llamadas a servicios,
+        WebSocket de eventos con el numero de auditoria). Pruebas con clientes
+        simulados.
+   F3'  Cliente remoto: la GUI y la consola hablan con el servidor ("--servidor
+        URL"), copia local de lectura del catalogo/precios, pantalla de
+        "Sincronizando" y de "Sin conexion".
+   F4'  Endurecer: llaves de idempotencia, versiones por fila, PDFs en proceso
+        aparte, instaladores del servicio, respaldo automatico y restauracion
+        probada, TLS/VPN.
+   F5'  Prueba de carga con 6-10 clientes simulados y revisar los numeros
+        reales en TU computadora antes de decidir si hace falta la nube.
+   Cada fase deja el programa usable.
+
+6. PREGUNTAS NUEVAS (abiertas)
+   - ¿Las 6 computadoras estan todas en el mismo local o en lugares distintos?
+   - ¿Que sistema operativo tendra la computadora servidor (Windows o Linux) y
+     tiene no-break?
+   - ¿Quien daria mantenimiento al servidor si falla (tu mismo, un tecnico)?
+   - Confirmar los supuestos del descuento en efectivo (entrada 005).
 
 
 ================================================================================
@@ -468,15 +714,19 @@ PENDIENTES Y PREGUNTAS ABIERTAS (vivo)
       y como se hara la factura global de publico general.
   [ ] Decidir las preguntas del DISEÑO (seccion 11).
   [x] F1: usuarios + login + root + auditoria (entrada 004).
-  [ ] Confirmar la matriz de permisos "solo root" (seccion 11, pregunta d).
+  [x] Matriz de permisos "solo root": aprobada (2026-12-23).
+  [ ] Correr "python run_cli.py sembrar-root-provisional" y CAMBIAR la clave.
+  [ ] Confirmar los supuestos del descuento en efectivo (entrada 005).
+  [ ] Revisar con el contador: claves SAT de confianza media/baja, IVA por
+      producto, factura global (periodicidad y plazo).
+  [ ] F2': servidor API + eventos en tiempo real (ver ANALISIS, punto 5).
   [ ] Probar el login, el cambio de clave y "restablecer-root" a mano en WSL.
-  [ ] F2: capa de almacenamiento intercambiable (SQLite / PostgreSQL),
-      config.json -> tabla, columnas de version, concurrencia de inventario.
+  [ ] (Reemplazada por F2'-F5' del ANALISIS: no hace falta PostgreSQL por ahora.)
   [ ] Impresion directa ESC/POS (corte de papel, logo, codigo de barras).
   [ ] Unificar generadores de PDF en una clase base.
   [ ] Empaquetar con PyInstaller (desde Windows).
   [x] Medir rendimiento: reescribir en C no ayuda (ver entrada 004).
   [ ] (Opcional) cache en disco de imagenes de codigo de barras (~40 % menos).
   [ ] Sacar data/ de git: git rm -r --cached TlapaleroApp/data
-  [ ] Productos con IVA exento / tasa 0; devoluciones parciales;
+  [ ] Productos con IVA exento / tasa 0; descuentos por cliente; devoluciones parciales;
       compras a proveedores (hoy solo "recibir pedido").

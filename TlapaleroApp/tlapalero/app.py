@@ -69,6 +69,8 @@ class Aplicacion:
         from .core.carteras import CarteraClientes, CarteraProveedores
         self.clientes = CarteraClientes(self)
         from .core.facturacion import ServicioFacturacion
+        from .core.sat import ServicioSAT
+        self.sat = ServicioSAT(self)
         self.facturacion = ServicioFacturacion(self)
         from .core.intercambio import Intercambio
         self.intercambio = Intercambio(self)

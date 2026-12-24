@@ -38,7 +38,7 @@ def test_todas_las_paginas_abren(ventana, qt):
     for i in range(ventana.barra.count()):
         ventana.barra.setCurrentRow(i)
         espera(qt)
-    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Carteras", "Productos", "Configuración", "Intercambio", "Usuarios", "Auditoría"]
+    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Carteras", "Productos", "Configuración", "Intercambio", "Claves SAT", "Usuarios", "Auditoría"]
 
 
 def test_editar_precio_en_la_tabla_se_guarda(ventana, qt, app):
@@ -417,3 +417,68 @@ def test_cerrar_sesion_marca_reinicio(ventana, qt, app):
     ventana.actualizar_sesion()
     ventana.cerrar_sesion()
     assert ventana.reiniciar and app.sesion is None
+
+
+# ------------------------------------------------------- descuento, claves SAT y aviso de contraseña provisional
+def test_el_total_muestra_el_descuento_solo_en_efectivo(ventana, qt, app):
+    app.ventas.guardar_datos_negocio(iva_tasa=0.16, descuento_efectivo=0.08)
+    p = ventana.pag["Ventas"]
+    p.ed_codigo.setText("0000")
+    p.cant.setValue(2)
+    p.agregar()
+    assert p.c_pago.currentData() == "efectivo" and "Descuento efectivo 8%" in p.lbl_total.text() and "1,987.20" in p.lbl_total.text()
+    p.c_pago.setCurrentIndex(p.c_pago.findData("tarjeta_debito"))
+    assert "Descuento" not in p.lbl_total.text() and "2,160.00" in p.lbl_total.text()
+    assert p.c_pago.itemText(p.c_pago.findData("tarjeta_debito")) == "Tarjeta de débito"
+
+
+def test_dialogo_del_negocio_incluye_el_descuento(ventana, qt, app):
+    from tlapalero.gui.pages.ventas import DialogoNegocio
+    app.ventas.guardar_datos_negocio(descuento_efectivo=0.08)
+    d = DialogoNegocio(ventana, app.ventas.datos_negocio())
+    assert d.descuento.value() == pytest.approx(8.0)
+    d.descuento.setValue(10)
+    assert d.valores()["descuento_efectivo"] == pytest.approx(0.10)
+
+
+def test_regimen_y_uso_se_eligen_del_catalogo_y_se_guardan_como_clave(ventana, qt, app):
+    from tlapalero.gui.pages.carteras import CampoCatalogo, DialogoRegistro
+    d = DialogoRegistro(ventana, app.clientes)
+    assert isinstance(d.campos["regimen_fiscal"], CampoCatalogo) and isinstance(d.campos["uso_cfdi"], CampoCatalogo)
+    d.campos["nombre"].setText("Ana")
+    r = d.campos["regimen_fiscal"]
+    r.setCurrentIndex(r.findData("612"))
+    assert r.text() == "612" and "Actividades Empresariales" in r.currentText()
+    d.campos["uso_cfdi"].setEditText("g03")                         # también se puede escribir a mano
+    assert d.datos()["regimen_fiscal"] == "612" and d.datos()["uso_cfdi"] == "G03"
+    editar = DialogoRegistro(ventana, app.clientes, {"nombre": "Ana", "regimen_fiscal": "601", "uso_cfdi": "S01"})
+    assert editar.campos["regimen_fiscal"].text() == "601" and "General de Ley" in editar.campos["regimen_fiscal"].currentText()
+    assert not any(isinstance(w, CampoCatalogo) for k, w in DialogoRegistro(ventana, app.proveedores).campos.items())
+
+
+def test_pagina_de_claves_sat(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.sat as ms
+    ventana.ir_a("Claves SAT")
+    p = ventana.pag["Claves SAT"]
+    filas = {p.t.item(i, 0).text(): i for i in range(p.t.rowCount())}
+    assert {"0", "3", "9", "A"} <= set(filas) and "G" not in filas                      # los marcadores no aparecen
+    assert p.t.item(filas["0"], 2).text() == "40141922 (media)" and p.t.item(filas["9"], 4).text() == "26121600 (alta)"
+    assert p.t.item(filas["0"], 5).text() == "media" and p.t.item(filas["A"], 5).text() == "baja"
+    assert "alta" in p.lbl.text()
+    p.t.selectRow(filas["0"])
+    monkeypatch.setattr(ms.QInputDialog, "getText", staticmethod(lambda *a, **k: ("40141901", True)))
+    p.ajustar_material()
+    assert app.sat.clave_para("0000")["clave_prod_serv"] == "40141901"
+    assert p.t.item(filas["0"], 6).text() == "40141901"
+
+
+def test_aviso_de_contrasena_provisional_en_la_ventana(ventana, qt, app):
+    app.usuarios.sembrar_root_provisional()
+    app.usuarios.login("root", "12345")
+    ventana.actualizar_sesion()
+    assert "provisional" in ventana.lbl_sesion.text()
+    ventana.pag["Usuarios"].refrescar()
+    assert "provisional" in ventana.pag["Usuarios"].lbl.text()
+    app.usuarios.cambiar_clave("12345", "definitiva-clave-1")
+    ventana.actualizar_sesion()
+    assert "provisional" not in ventana.lbl_sesion.text()

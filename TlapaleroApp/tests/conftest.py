@@ -37,6 +37,8 @@ def app(datos):
     """Aplicación nueva en una carpeta temporal (importa la config y los precios del prototipo si existe)."""
     a = Aplicacion.abrir(datos)
     _sembrar_precios_de_data(a)
+    a.negocio.set_meta("iva_tasa", "0")                 # los valores reales del negocio (16 % / 8 %) se prueban en test_descuento.py
+    a.negocio.set_meta("descuento_efectivo", "0")
     yield a
     a.cerrar()
 

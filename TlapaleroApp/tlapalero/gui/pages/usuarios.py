@@ -172,7 +172,9 @@ class PaginaUsuarios(QWidget):
         abierto, root = not u.requiere_login, bool(s and s.es_root)
         self.lbl.setText("<b>Modo sin usuarios:</b> cualquiera que abra el programa puede hacer todo y los cambios se registran como "
                          "«(sin sesión)». Crea el usuario root para activar el control de acceso." if abierto else
-                         f"Sesión de <b>{s.usuario}</b> ({'root' if root else 'usuario'}).")
+                         f"Sesión de <b>{s.usuario}</b> ({'root' if root else 'usuario'})."
+                         + ("<br><b style='color:#b26a00'>⚠ Tu contraseña es provisional y muy fácil de adivinar: cámbiala con "
+                            "«Cambiar mi contraseña…».</b>" if s.clave_provisional else ""))
         for clave in ("nuevo", "restablecer", "alternar"):
             self.botones[clave].setVisible(root)
         self.botones["activar_modo"].setVisible(abierto)

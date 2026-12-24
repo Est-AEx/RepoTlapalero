@@ -18,7 +18,9 @@ from typing import Optional
 from .inventario import Alerta, ErrorInventario
 from ..storage.negocio_store import ahora
 
-FORMAS_PAGO = ("efectivo", "tarjeta", "transferencia", "otro")
+FORMAS_PAGO = ("efectivo", "tarjeta", "tarjeta_debito", "transferencia", "otro")
+ETIQUETAS_PAGO = {"efectivo": "Efectivo", "tarjeta": "Tarjeta de crédito", "tarjeta_debito": "Tarjeta de débito",
+                  "transferencia": "Transferencia", "otro": "Otro"}
 
 
 class ErrorVenta(ValueError):
@@ -36,6 +38,7 @@ class Venta:
     estado: str
     items: list[dict] = field(default_factory=list)
     alertas: list[Alerta] = field(default_factory=list)     # solo al confirmar
+    descuento: float = 0.0                                  # descuento por pago en efectivo (ya restado de ``total``)
     tipo: str = "publico"                                   # 'publico' (público general) | 'factura'
     cliente_id: Optional[int] = None
     cliente_fiscal: Optional[dict] = None                   # datos del cliente congelados al vender
@@ -50,6 +53,11 @@ class Venta:
     @property
     def folio_texto(self) -> str:
         return f"{self.folio:06d}"
+
+    @property
+    def bruto(self) -> float:
+        """Importe antes del descuento (con IVA incluido)."""
+        return round(self.total + self.descuento, 2)
 
     @property
     def exportada(self) -> bool:
@@ -74,6 +82,18 @@ class ServicioVentas:
         self.app = app
         self.db = app.negocio
         self.inv = app.inventario
+
+    # ---------------------------------------------------------------- descuento
+    def tasa_descuento(self, pago: str) -> float:
+        """Las ventas en efectivo llevan el descuento configurado (por defecto 8 %); las demás formas de pago, no."""
+        return self.datos_negocio()["descuento_efectivo"] if (pago or "").strip().lower() == "efectivo" else 0.0
+
+    def calcular(self, cot, pago: str = "efectivo") -> dict:
+        """Importes de una venta en preparación: bruto, descuento por renglón (redondeado a centavos) y total."""
+        tasa = self.tasa_descuento(pago)
+        bruto = round(sum(i["cantidad"] * i["precio_unitario"] for i in cot.items), 2)
+        descuento = round(sum(round(i["cantidad"] * i["precio_unitario"] * tasa, 2) for i in cot.items), 2)
+        return {"bruto": bruto, "descuento": descuento, "total": round(bruto - descuento, 2), "tasa": tasa}
 
     # ------------------------------------------------------------------ armado
     def nueva(self):
@@ -128,21 +148,24 @@ class ServicioVentas:
             if faltan:
                 raise ErrorVenta("No alcanza la existencia de:\n  " + "\n  ".join(faltan))
 
-        total = round(sum(i["cantidad"] * i["precio_unitario"] for i in cot.items), 2)
+        tasa_desc = self.tasa_descuento(pago)
+        desc_item = [round(i["cantidad"] * i["precio_unitario"] * tasa_desc, 2) for i in cot.items]
+        descuento = round(sum(desc_item), 2)
+        total = round(sum(i["cantidad"] * i["precio_unitario"] for i in cot.items) - descuento, 2)
         alertas: dict[str, Alerta] = {}
         with self.db.transaccion():
             cur = self.db.ejecutar(
-                "INSERT INTO ventas(fecha, total, cliente, pago, nota, tipo, cliente_id, cliente_json) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (ahora(), total, cliente.strip(), pago, nota.strip(), tipo, cliente_id,
+                "INSERT INTO ventas(fecha, total, descuento, cliente, pago, nota, tipo, cliente_id, cliente_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (ahora(), total, descuento, cliente.strip(), pago, nota.strip(), tipo, cliente_id,
                  json.dumps(cliente_fiscal, ensure_ascii=False) if cliente_fiscal else None))
             folio = cur.lastrowid
-            for i in cot.items:
+            for i, d in zip(cot.items, desc_item):
                 self.db.ejecutar(
-                    "INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal) "
-                    "VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal, descuento) "
+                    "VALUES(?,?,?,?,?,?,?)",
                     (folio, i["codigo"], i["clave_mostrar"], i["cantidad"], i["precio_unitario"],
-                     round(i["cantidad"] * i["precio_unitario"], 2)))
+                     round(i["cantidad"] * i["precio_unitario"], 2), d))
             for codigo, n in necesarias.items():
                 if self.inv.controlado(codigo):
                     try:
@@ -163,10 +186,10 @@ class ServicioVentas:
         if v is None:
             raise ErrorVenta(f"No existe la venta {folio}")
         items = [dict(f) for f in self.db.consultar(
-            "SELECT codigo, descripcion, cantidad, precio, subtotal FROM venta_items WHERE folio=? ORDER BY id",
+            "SELECT codigo, descripcion, cantidad, precio, subtotal, descuento FROM venta_items WHERE folio=? ORDER BY id",
             (folio,))]
         return Venta(v["folio"], v["fecha"], v["total"], v["cliente"], v["pago"], v["nota"], v["estado"], items,
-                     tipo=v["tipo"], cliente_id=v["cliente_id"],
+                     descuento=v["descuento"], tipo=v["tipo"], cliente_id=v["cliente_id"],
                      cliente_fiscal=json.loads(v["cliente_json"]) if v["cliente_json"] else None,
                      corte_id=v["corte_id"], exportada_en=v["exportada_en"])
 
@@ -226,7 +249,9 @@ class ServicioVentas:
             "WHERE v.estado='activa' AND v.fecha BETWEEN ? AND ?" + fv
             + " GROUP BY i.codigo, i.descripcion ORDER BY piezas DESC, i.codigo LIMIT ?", [a, b] + pv + [top])
         n, t = fila["n"], round(fila["t"], 2)
-        return {"ventas": n, "canceladas": canc["n"], "total": t,
+        desc = self.db.uno("SELECT COALESCE(SUM(descuento),0) d FROM ventas WHERE estado='activa' AND fecha BETWEEN ? AND ?" + ft,
+                           [a, b] + pt)["d"]
+        return {"ventas": n, "canceladas": canc["n"], "total": t, "descuentos": round(desc, 2),
                 "ticket_promedio": round(t / n, 2) if n else 0.0, "por_pago": por_pago,
                 "mas_vendidos": [dict(r) for r in top_rows]}
 
@@ -238,13 +263,15 @@ class ServicioVentas:
             "telefono": self.db.get_meta("negocio_telefono", ""),
             "rfc": self.db.get_meta("negocio_rfc", ""),
             "cp": self.db.get_meta("negocio_cp", ""),
-            "iva_tasa": float(self.db.get_meta("iva_tasa", "0")),
+            "iva_tasa": float(self.db.get_meta("iva_tasa", "0.16")),             # los precios ya incluyen IVA
+            "descuento_efectivo": float(self.db.get_meta("descuento_efectivo", "0.08")),
             "ticket_ancho": int(self.db.get_meta("ticket_ancho", "80")),
         }
 
     def guardar_datos_negocio(self, *, nombre: Optional[str] = None, direccion: Optional[str] = None,
                               telefono: Optional[str] = None, rfc: Optional[str] = None, cp: Optional[str] = None,
-                              iva_tasa: Optional[float] = None, ticket_ancho: Optional[int] = None) -> None:
+                              iva_tasa: Optional[float] = None, ticket_ancho: Optional[int] = None,
+                              descuento_efectivo: Optional[float] = None) -> None:
         for clave, valor in (("nombre", nombre), ("direccion", direccion), ("telefono", telefono),
                              ("rfc", rfc), ("cp", cp)):
             if valor is not None:
@@ -253,6 +280,10 @@ class ServicioVentas:
             if not 0 <= float(iva_tasa) < 1:
                 raise ErrorVenta("La tasa de IVA va entre 0 y 1 (por ejemplo 0.16 para 16 %; 0 = sin desglose)")
             self.db.set_meta("iva_tasa", str(float(iva_tasa)))
+        if descuento_efectivo is not None:
+            if not 0 <= float(descuento_efectivo) < 1:
+                raise ErrorVenta("El descuento en efectivo va entre 0 y 1 (por ejemplo 0.08 para 8 %; 0 = sin descuento)")
+            self.db.set_meta("descuento_efectivo", str(float(descuento_efectivo)))
         if ticket_ancho is not None:
             if int(ticket_ancho) not in (58, 80):
                 raise ErrorVenta("El ancho del ticket es 58 u 80 (mm)")

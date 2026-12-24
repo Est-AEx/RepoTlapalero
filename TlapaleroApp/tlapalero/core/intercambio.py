@@ -31,7 +31,7 @@ from ..storage.negocio_store import ahora
 FORMATO_VERSION = 1
 SECCIONES = ("config", "precios", "inventario", "pedidos", "clientes", "proveedores", "negocio", "ventas")
 CLAVES_NEGOCIO = ("negocio_nombre", "negocio_direccion", "negocio_telefono", "negocio_rfc", "negocio_cp",
-                  "iva_tasa", "ticket_ancho")
+                  "iva_tasa", "descuento_efectivo", "ticket_ancho")
 
 
 class ErrorIntercambio(ValueError):
@@ -79,7 +79,7 @@ class Intercambio:
             for f in db.consultar("SELECT * FROM ventas ORDER BY folio"):
                 v = dict(f)
                 v["items"] = [dict(i) for i in db.consultar(
-                    "SELECT codigo, descripcion, cantidad, precio, subtotal FROM venta_items WHERE folio=? ORDER BY id",
+                    "SELECT codigo, descripcion, cantidad, precio, subtotal, descuento FROM venta_items WHERE folio=? ORDER BY id",
                     (f["folio"],))]
                 out.append(v)
             return {"ventas": out, "cortes": [dict(c) for c in db.consultar("SELECT * FROM cortes ORDER BY id")]}
@@ -231,14 +231,15 @@ class Intercambio:
                                      (c["id"], c["fecha"], c["desde"], c["hasta"], c["ventas"], c["total"], c["archivo"]))
                 for v in ventas:
                     self.db.ejecutar(
-                        "INSERT INTO ventas(folio, fecha, total, cliente, pago, nota, estado, cancelada_en, "
+                        "INSERT INTO ventas(folio, fecha, total, descuento, cliente, pago, nota, estado, cancelada_en, "
                         "motivo_cancelacion, tipo, cliente_id, cliente_json, corte_id, exportada_en) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (v["folio"], v["fecha"], v["total"], v["cliente"], v["pago"], v["nota"], v["estado"],
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (v["folio"], v["fecha"], v["total"], v.get("descuento", 0.0), v["cliente"], v["pago"], v["nota"], v["estado"],
                          v.get("cancelada_en"), v.get("motivo_cancelacion"), v.get("tipo", "publico"),
                          None, v.get("cliente_json"), v.get("corte_id"), v.get("exportada_en")))
                     for i in v["items"]:
                         self.db.ejecutar(
-                            "INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal) VALUES(?,?,?,?,?,?)",
-                            (v["folio"], i["codigo"], i["descripcion"], i["cantidad"], i["precio"], i["subtotal"]))
+                            "INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal, descuento) VALUES(?,?,?,?,?,?,?)",
+                            (v["folio"], i["codigo"], i["descripcion"], i["cantidad"], i["precio"], i["subtotal"],
+                             i.get("descuento", 0.0)))
         return f"{len(ventas)} ventas y {len(cortes)} cortes {'restaurados' if not simular else 'se restaurarían'} (con sus folios)"

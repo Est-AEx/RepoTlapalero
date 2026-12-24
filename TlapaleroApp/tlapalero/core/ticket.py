@@ -82,6 +82,10 @@ def lineas_ticket(venta, negocio: dict, ancho_mm: int = 80) -> list[Linea]:
 
     piezas = sum(it["cantidad"] for it in venta.items)
     out.append((f"{len(venta.items)} renglon(es), {_qty(piezas)} pieza(s)", False))
+    if getattr(venta, "descuento", 0) > 0:
+        pct = round(venta.descuento / venta.bruto * 100, 2)
+        out.append((_par("Importe", _dinero(venta.bruto), w), False))
+        out.append((_par(f"Desc. efectivo {pct:g}%", "-" + _dinero(venta.descuento), w), False))
     tasa = float(negocio.get("iva_tasa") or 0)
     if tasa > 0:
         base = round(venta.total / (1 + tasa), 2)

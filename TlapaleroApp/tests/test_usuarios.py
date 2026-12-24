@@ -328,7 +328,7 @@ def test_filtros_de_auditoria(app):
 
 
 def test_migracion_marca_el_esquema(app):
-    assert app.negocio.get_meta("esquema") == "3"
+    assert app.negocio.get_meta("esquema") == "4"
 
 
 # ------------------------------------------------------------ recuperación de emergencia

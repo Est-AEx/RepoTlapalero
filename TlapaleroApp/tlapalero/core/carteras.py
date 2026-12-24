@@ -230,7 +230,27 @@ class CarteraClientes(Cartera):
         if cliente.get("rfc") in RFC_GENERICOS:
             falta = [f for f in falta if f != "razón social"]
         rec = [e for k, e in self.RECOMENDADOS_FACTURA if not str(cliente.get(k, "")).strip()]
-        return falta, rec
+        return falta, rec + self.avisos_catalogo(cliente)
+
+    @staticmethod
+    def avisos_catalogo(cliente: dict) -> list[str]:
+        """Avisos (no errores) si el régimen o el uso de CFDI no cuadran con el catálogo del SAT que conocemos."""
+        from .sat import REGIMENES, USOS_CFDI, uso_compatible
+        reg, uso, rfc = (str(cliente.get(k, "")).strip().upper() for k in ("regimen_fiscal", "uso_cfdi", "rfc"))
+        out = []
+        if reg and reg not in REGIMENES:
+            out.append(f"el régimen {reg} no está en el catálogo (verifícalo)")
+        if uso and uso not in USOS_CFDI:
+            out.append(f"el uso de CFDI {uso} no está en el catálogo (verifícalo)")
+        if reg in REGIMENES and rfc and rfc not in RFC_GENERICOS:
+            _, fisica, moral = REGIMENES[reg]
+            if len(rfc) == 12 and not moral:
+                out.append(f"el régimen {reg} es solo de persona física y el RFC es de persona moral")
+            if len(rfc) == 13 and not fisica:
+                out.append(f"el régimen {reg} es solo de persona moral y el RFC es de persona física")
+        if reg in REGIMENES and uso in USOS_CFDI and uso_compatible(uso, reg, rfc) is False:
+            out.append(f"el uso {uso} no corresponde al régimen {reg}")
+        return out
 
 
 class CarteraProveedores(Cartera):

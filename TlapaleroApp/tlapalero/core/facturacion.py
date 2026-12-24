@@ -9,9 +9,11 @@ Dos salidas, ambas en CSV, Excel (.xlsx) o JSON:
   a aparecer. Se puede deshacer un corte.
 
 Antes de usar los datos en el timbrado, tu contador / la app de facturación deben validarlos. En particular:
-* Los precios se asumen CON IVA incluido; la tasa sale de «Datos del negocio». Con tasa 0 se exporta sin desglose
-  (y se advierte). Aún no existen productos exentos o a tasa 0 por separado.
-* Las claves SAT (producto/servicio, unidad, forma de pago) son **sugerencias**; la clave de producto va vacía.
+* Los precios se asumen CON IVA incluido (tasa en «Datos del negocio», por defecto 16 %). Con tasa 0 se exporta sin
+  desglose (y se advierte). Aún no existen productos exentos o a tasa 0 por separado.
+* El descuento por pago en efectivo se exporta por concepto: ``importe`` es antes del descuento, ``descuento`` lo resta
+  y el IVA se calcula sobre la base ya descontada (como pide el CFDI). Todo sin IVA salvo ``total_concepto``.
+* Las claves SAT (ver ``core/sat.py``) son sugeridas: el archivo indica su confianza y los conceptos dudosos se avisan.
 """
 from __future__ import annotations
 
@@ -23,14 +25,13 @@ from pathlib import Path
 from typing import Optional
 
 from ..storage.negocio_store import ahora
-from .carteras import RFC_GENERICOS, escribir_tabla
+from datetime import datetime
+
+from .carteras import escribir_tabla
+from .sat import (FORMA_PAGO_APP, METODO_PAGO, OBJETO_IMPUESTO, PUBLICO_GENERAL, informacion_global)
 from .ventas import ErrorVenta, _rango
 
 FORMATOS = ("csv", "xlsx", "json")
-# Sugerencias; ajusta con tu contador (p. ej. «tarjeta» puede ser crédito 04 o débito 28).
-FORMA_PAGO_SAT = {"efectivo": "01", "transferencia": "03", "tarjeta": "04", "otro": "99"}
-PUBLICO_GENERAL = {"rfc": RFC_GENERICOS[0], "nombre": "PUBLICO EN GENERAL", "regimen_fiscal": "616",
-                   "uso_cfdi": "S01"}
 
 
 @dataclass
@@ -117,12 +118,41 @@ class ServicioFacturacion:
             rutas.append(str(ruta))
         return rutas
 
+    # ----------------------------------------------------------------- cálculo
+    def _concepto(self, v, it: dict, tasa: float) -> dict:
+        """Importes de un renglón: bruto sin IVA, descuento sin IVA, base, IVA y total (con IVA y ya descontado)."""
+        sub, d = it["subtotal"], it.get("descuento", 0.0)
+        neto = round(sub - d, 2)
+        base = round(neto / (1 + tasa), 2) if tasa > 0 else neto
+        bruto = round(sub / (1 + tasa), 2) if tasa > 0 else round(sub, 2)
+        return {"bruto": bruto, "descuento": round(bruto - base, 2), "base": base, "iva": round(neto - base, 2), "total": neto}
+
+    def _conceptos(self, ventas, tasa: float):
+        """(filas planas con sus importes, advertencias de claves)."""
+        filas = []
+        for v in ventas:
+            for it in v.items:
+                k = self.app.sat.clave_para(it["codigo"])
+                filas.append({"venta": v, "item": it, "sat": k, **self._concepto(v, it, tasa)})
+        return filas
+
+    def _avisos_claves(self, filas) -> list[str]:
+        malas = {f["item"]["codigo"] for f in filas if f["sat"]["confianza"] in ("baja", "falta")}
+        sin = {f["item"]["codigo"] for f in filas if f["sat"]["confianza"] == "falta"}
+        out = []
+        if sin:
+            out.append(f"{len(sin)} producto(s) SIN clave de producto del SAT (ej. {sorted(sin)[0]}): complétalas en «Claves SAT».")
+        if malas - sin:
+            out.append(f"{len(malas - sin)} producto(s) con clave SAT de confianza BAJA (conduit): verifícalas con tu contador.")
+        return out
+
     # ----------------------------------------------------------------- facturas
     def exportar_facturas(self, base, formato: str = "xlsx", desde=None, hasta=None,
                           solo_pendientes: bool = True, marcar: bool = False) -> ResultadoExportacion:
         """Un renglón por concepto de cada venta «Factura». ``marcar`` las registra como exportadas."""
         res = ResultadoExportacion()
-        tasa = self.ventas.datos_negocio()["iva_tasa"]
+        neg = self.ventas.datos_negocio()
+        tasa = neg["iva_tasa"]
         if solo_pendientes:
             ventas = self._pendientes("factura", desde, hasta)
         else:
@@ -133,31 +163,42 @@ class ServicioFacturacion:
         if tasa <= 0:
             res.advertencias.append("La tasa de IVA es 0: los importes salen sin desglose. "
                                     "Configúrala en «Datos del negocio» antes de usarlos para timbrar.")
-        filas = []
-        for v in sorted(ventas, key=lambda x: x.folio):
+        if not neg["cp"]:
+            res.advertencias.append("Falta el código postal del negocio (lugar de expedición).")
+        conceptos = self._conceptos(sorted(ventas, key=lambda x: x.folio), tasa)
+        for v in ventas:
             c = v.cliente_fiscal or {}
             falta, rec = self.app.clientes.faltantes_factura(c) if c else (["cliente"], [])
             if falta or rec:
-                res.advertencias.append(f"Venta {v.folio_texto} ({c.get('nombre', '?')}): faltan "
-                                        + ", ".join(falta + rec))
-            for it in v.items:
-                base_, iva = _desglose(it["subtotal"], tasa)
-                filas.append({
-                    "folio": v.folio_texto, "fecha": v.fecha,
-                    "rfc_receptor": c.get("rfc", ""), "nombre_receptor": c.get("razon_social") or c.get("nombre", ""),
-                    "cp_receptor": c.get("cp_fiscal", ""), "regimen_fiscal_receptor": c.get("regimen_fiscal", ""),
-                    "uso_cfdi": c.get("uso_cfdi", ""), "email_receptor": c.get("email", ""),
-                    "forma_pago": v.pago, "forma_pago_sat_sugerida": FORMA_PAGO_SAT.get(v.pago, "99"),
-                    "metodo_pago_sugerido": "PUE",
-                    "clave_prod_serv": "", "clave_unidad_sugerida": "H87", "unidad": "Pieza",
-                    "codigo": it["codigo"], "descripcion": it["descripcion"], "cantidad": it["cantidad"],
-                    "valor_unitario": round(base_ / it["cantidad"], 6), "importe": base_,
-                    "iva": iva, "total_concepto": round(it["subtotal"], 2),
-                    "datos_completos": "NO" if falta or rec else "SI",
-                })
-        resumen = [{"ventas": len(ventas), "subtotal": round(sum(f["importe"] for f in filas), 2),
-                    "iva": round(sum(f["iva"] for f in filas), 2), "total": round(sum(v.total for v in ventas), 2),
-                    "tasa_iva": tasa, "generado": ahora()}]
+                res.advertencias.append(f"Venta {v.folio_texto} ({c.get('nombre', '?')}): " + "; ".join(
+                    ([f"faltan {', '.join(falta)}"] if falta else []) + rec))
+        res.advertencias += self._avisos_claves(conceptos)
+        completos = {v.folio: not (self.app.clientes.faltantes_factura(v.cliente_fiscal or {})[0] or
+                                   self.app.clientes.faltantes_factura(v.cliente_fiscal or {})[1]) and bool(v.cliente_fiscal)
+                     for v in ventas}
+        filas = []
+        for x in conceptos:
+            v, it, k = x["venta"], x["item"], x["sat"]
+            c = v.cliente_fiscal or {}
+            filas.append({
+                "folio": v.folio_texto, "fecha": v.fecha,
+                "rfc_receptor": c.get("rfc", ""), "nombre_receptor": c.get("razon_social") or c.get("nombre", ""),
+                "cp_receptor": c.get("cp_fiscal", ""), "regimen_fiscal_receptor": c.get("regimen_fiscal", ""),
+                "uso_cfdi": c.get("uso_cfdi", ""), "email_receptor": c.get("email", ""),
+                "lugar_expedicion": neg["cp"], "exportacion": "01",
+                "forma_pago": v.pago, "forma_pago_sat": FORMA_PAGO_APP.get(v.pago, "99"), "metodo_pago": METODO_PAGO,
+                "clave_prod_serv": k["clave_prod_serv"], "clave_prod_serv_descripcion": k["descripcion"],
+                "clave_confianza": k["confianza"], "clave_unidad": k["clave_unidad"], "unidad": k["unidad"],
+                "objeto_imp": OBJETO_IMPUESTO,
+                "codigo": it["codigo"], "descripcion": it["descripcion"], "cantidad": it["cantidad"],
+                "valor_unitario": round(x["bruto"] / it["cantidad"], 6), "importe": x["bruto"], "descuento": x["descuento"],
+                "base_iva": x["base"], "iva_impuesto": "002", "iva_tasa_o_cuota": f"{tasa:.6f}", "iva": x["iva"],
+                "total_concepto": x["total"], "datos_completos": "SI" if completos[v.folio] else "NO"})
+        resumen = [{"ventas": len(ventas), "importe": round(sum(f["importe"] for f in filas), 2),
+                    "descuento": round(sum(f["descuento"] for f in filas), 2),
+                    "subtotal": round(sum(f["base_iva"] for f in filas), 2), "iva": round(sum(f["iva"] for f in filas), 2),
+                    "total": round(sum(v.total for v in ventas), 2), "tasa_iva": tasa, "lugar_expedicion": neg["cp"],
+                    "generado": ahora()}]
         res.archivos = self._escribir(Path(base), formato, {"Conceptos": filas, "Resumen": resumen})
         res.ventas, res.total = len(ventas), round(sum(v.total for v in ventas), 2)
         if marcar:
@@ -180,35 +221,60 @@ class ServicioFacturacion:
             res.advertencias.append("La tasa de IVA es 0: los importes salen sin desglose. "
                                     "Configúrala en «Datos del negocio» antes de usarlos para timbrar.")
         if not neg["cp"]:
-            res.advertencias.append("Falta el código postal del negocio (el CFDI global lo suele requerir).")
+            res.advertencias.append("Falta el código postal del negocio: la factura global lo usa como código postal del receptor "
+                                    "y como lugar de expedición.")
+        conceptos = self._conceptos(ventas, tasa)
+        res.advertencias += self._avisos_claves(conceptos)
         total = round(sum(v.total for v in ventas), 2)
-        sub, iva = _desglose(total, tasa)
-        por_dia: dict[str, float] = defaultdict(float)
-        por_pago: dict[str, float] = defaultdict(float)
-        for v in ventas:
-            por_dia[v.fecha[:10]] += v.total
-            por_pago[v.pago] += v.total
+
+        def suma(filas, campo):
+            return round(sum(f[campo] for f in filas), 2)
+        d0, d1 = (datetime.strptime(ventas[0].fecha[:10], "%Y-%m-%d").date(), datetime.strptime(ventas[-1].fecha[:10], "%Y-%m-%d").date())
+        ig = informacion_global(d0, d1)
+        if ig["advertencia"]:
+            res.advertencias.append(ig["advertencia"])
         resumen = [{
             "periodo_desde": ventas[0].fecha[:10], "periodo_hasta": ventas[-1].fecha[:10], "ventas": len(ventas),
             "folio_inicial": ventas[0].folio_texto, "folio_final": ventas[-1].folio_texto,
-            "subtotal": sub, "iva": iva, "total": total, "tasa_iva": tasa,
-            "rfc_receptor_sugerido": PUBLICO_GENERAL["rfc"], "nombre_receptor_sugerido": PUBLICO_GENERAL["nombre"],
-            "regimen_receptor_sugerido": PUBLICO_GENERAL["regimen_fiscal"], "uso_cfdi_sugerido": PUBLICO_GENERAL["uso_cfdi"],
-            "cp_emisor": neg["cp"], "generado": ahora()}]
-        dias = []
-        for d, t in sorted(por_dia.items()):
-            b, i = _desglose(t, tasa)
-            dias.append({"fecha": d, "ventas": sum(1 for v in ventas if v.fecha[:10] == d),
-                         "subtotal": b, "iva": i, "total": round(t, 2)})
-        pagos = [{"forma_pago": p, "forma_pago_sat_sugerida": FORMA_PAGO_SAT.get(p, "99"),
-                  "total": round(t, 2)} for p, t in sorted(por_pago.items())]
+            "importe": suma(conceptos, "bruto"), "descuento": suma(conceptos, "descuento"), "subtotal": suma(conceptos, "base"),
+            "iva": suma(conceptos, "iva"), "total": total, "tasa_iva": tasa,
+            "rfc_receptor": PUBLICO_GENERAL["rfc"], "nombre_receptor": PUBLICO_GENERAL["nombre"],
+            "regimen_fiscal_receptor": PUBLICO_GENERAL["regimen_fiscal"], "uso_cfdi": PUBLICO_GENERAL["uso_cfdi"],
+            "cp_receptor_y_lugar_expedicion": neg["cp"], "exportacion": "01", "metodo_pago": METODO_PAGO,
+            "periodicidad": ig["periodicidad"], "periodicidad_texto": ig["periodicidad_texto"], "meses": ig["meses"],
+            "anio": ig["anio"], "generado": ahora()}]
+        # conceptos agrupados por clave SAT + unidad (así suele capturarse la factura global)
+        grupos: dict[tuple, dict] = {}
+        for x in conceptos:
+            k = x["sat"]
+            g = grupos.setdefault((k["clave_prod_serv"], k["clave_unidad"]), {
+                "clave_prod_serv": k["clave_prod_serv"], "clave_prod_serv_descripcion": k["descripcion"],
+                "clave_confianza": k["confianza"], "clave_unidad": k["clave_unidad"], "unidad": k["unidad"],
+                "objeto_imp": OBJETO_IMPUESTO, "cantidad": 0, "importe": 0.0, "descuento": 0.0, "base_iva": 0.0,
+                "iva_tasa_o_cuota": f"{tasa:.6f}", "iva": 0.0, "total_concepto": 0.0})
+            g["cantidad"] += x["item"]["cantidad"]
+            for dst, src in (("importe", "bruto"), ("descuento", "descuento"), ("base_iva", "base"), ("iva", "iva"),
+                             ("total_concepto", "total")):
+                g[dst] = round(g[dst] + x[src], 2)
+        conceptos_agrupados = sorted(grupos.values(), key=lambda g: (g["clave_prod_serv"], g["clave_unidad"]))
+        por_dia: dict[str, list] = defaultdict(list)
+        por_pago: dict[str, float] = defaultdict(float)
         detalle = []
         for v in ventas:
-            b, i = _desglose(v.total, tasa)
+            propios = [x for x in conceptos if x["venta"].folio == v.folio]
+            por_dia[v.fecha[:10]].extend(propios)
+            por_pago[v.pago] += v.total
             detalle.append({"folio": v.folio_texto, "fecha": v.fecha, "forma_pago": v.pago,
-                            "subtotal": b, "iva": i, "total": round(v.total, 2)})
-        res.archivos = self._escribir(Path(base), formato, {"Resumen": resumen, "PorDia": dias,
-                                                            "PorPago": pagos, "Ventas": detalle})
+                            "forma_pago_sat": FORMA_PAGO_APP.get(v.pago, "99"), "importe": suma(propios, "bruto"),
+                            "descuento": suma(propios, "descuento"), "subtotal": suma(propios, "base"),
+                            "iva": suma(propios, "iva"), "total": round(v.total, 2)})
+        dias = [{"fecha": d, "ventas": len({x["venta"].folio for x in fs}), "importe": suma(fs, "bruto"),
+                 "descuento": suma(fs, "descuento"), "subtotal": suma(fs, "base"), "iva": suma(fs, "iva"),
+                 "total": suma(fs, "total")} for d, fs in sorted(por_dia.items())]
+        pagos = [{"forma_pago": p, "forma_pago_sat": FORMA_PAGO_APP.get(p, "99"), "total": round(t, 2)}
+                 for p, t in sorted(por_pago.items())]
+        res.archivos = self._escribir(Path(base), formato, {"Resumen": resumen, "Conceptos": conceptos_agrupados,
+                                                            "PorDia": dias, "PorPago": pagos, "Ventas": detalle})
         res.ventas, res.total = len(ventas), total
         if marcar_corte:
             with self.db.transaccion():
