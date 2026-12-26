@@ -1,0 +1,21 @@
+[Unit]
+Description=Respaldo de los datos de la tlapalería (con verificación y limpieza)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=tlapalero
+Group=tlapalero
+EnvironmentFile=/etc/tlapalero/servidor.env
+Environment=PYTHONPATH=/opt/tlapalero/app
+WorkingDirectory=/opt/tlapalero/app
+# 1) respaldo consistente + verificación + copias extra (TLAPALERO_RESPALDO_EXTRA, p. ej. un disco USB)  2) limpieza por antigüedad
+ExecStart=/opt/tlapalero/venv/bin/python -m tlapalero.respaldo crear
+ExecStart=/opt/tlapalero/venv/bin/python -m tlapalero.respaldo limpiar
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+UMask=0027

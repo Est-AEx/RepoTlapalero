@@ -91,6 +91,13 @@ Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `co
 - **Claves SAT** (`core/sat.py`, página *Claves SAT*, menú 23): clave de producto por material y tipo de pieza con su nivel de confianza, ajustables por material o producto. Los archivos para facturar incluyen clave, unidad, objeto de impuesto, IVA, forma y método de pago, y para la factura global: receptor genérico, información global sugerida y conceptos agrupados. **Son sugerencias: valídalas con tu contador.**
 - Primer arranque con usuarios: `python run_cli.py sembrar-root-provisional` crea `root` con una contraseña provisional que debes cambiar de inmediato.
 
+## Servidor, respaldos y despliegue
+
+- **Servidor** (`python -m tlapalero.servidor`): inicio de sesión por token, aviso de cambios en tiempo real (WebSocket) y estado. Se niega a abrirse a la red sin usuarios o con contraseña provisional. *Las pantallas aún no se conectan a él.*
+- **Respaldos** (`python -m tlapalero.respaldo crear | verificar | restaurar | limpiar`): copias consistentes y verificadas (sumas de control + auditoría íntegra), con copias extra (USB/nube) y retención diaria/semanal/mensual.
+- **Instalación en el servidor**: `despliegue/GUIA_SERVIDOR.md` (Ubuntu Server LTS recomendado, red privada, pruebas de aceptación) y `despliegue/instalar_servidor.sh` (`--simular` para ver qué hace).
+- Dependencias del servidor: `pip install -r requirements-server.txt`.
+
 ## Estructura
 
 ```

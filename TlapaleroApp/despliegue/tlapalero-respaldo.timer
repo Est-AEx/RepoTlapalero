@@ -1,0 +1,11 @@
+[Unit]
+Description=Respaldo diario de la tlapalería (de madrugada)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10min
+# si la computadora estaba apagada a esa hora, lo hace al encender
+Persistent=true
+
+[Install]
+WantedBy=timers.target

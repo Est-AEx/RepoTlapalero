@@ -15,6 +15,7 @@ INDICE
        emergencia; medicion de rendimiento (¿C?)
   005  Root provisional, IVA 16 % + descuento 8 % en efectivo, claves SAT de
        Mexico, factura global y ANALISIS de lenguajes / sincronizacion
+  006  Servidor (1.ª rebanada), respaldos, SO recomendado y kit de instalacion
   --   DISEÑO: multiusuario, usuario root, auditoria y nube (detalle)
   --   ANALISIS: ¿C u otro lenguaje para sincronizar? (2026-12-23)
   --   Pendientes y preguntas abiertas
@@ -415,6 +416,104 @@ DESCUBIERTO / PUNTOS A CONFIRMAR CON EL CONTADOR
     por cliente; devoluciones parciales.
 
 
+--------------------------------------------------------------------------------
+ENTRADA 006 · 2026-12-25 · Sistema operativo del servidor, servidor (1.ª rebanada), respaldos
+--------------------------------------------------------------------------------
+PEDIDO
+  Respuestas: 4 de las 6 computadoras estan en el local, 2 son remotas y el
+  servidor sera la computadora del usuario, EN SU CASA (no en el local) =>
+  red privada. La va a reiniciar e instalarle un SO "liviano y rapido":
+  recomendar el mejor y trabajar sobre ese.
+RECOMENDACION: Ubuntu Server 26.04 LTS (64 bits, sin escritorio)
+  - Verificado (2026-12-25): salio el 23-abr-2026; soporte de seguridad hasta
+    2031; trae Python 3.13. Alternativa: Ubuntu Server 24.04 LTS (Python 3.12,
+    soporte hasta 2029). Debian 13 es valida pero no se prioriza.
+  - Comprobado por mi: las pruebas del programa pasan con Python 3.12 y 3.13.
+  - Descartados: Windows (reinicios forzados, mas pesado), WSL2 como servidor
+    (red NAT y no arranca solo), Proxmox/TrueNAS/Docker/Alpine/NixOS
+    (complejidad sin beneficio).
+  - Decisiones de instalacion: SIN cifrado de disco completo (tras un apagon el
+    servidor esperaria la contraseña en pantalla); IP fija por reserva en el
+    router; zona horaria America/Mexico_City.
+HECHO
+  Servidor (tlapalero/servidor/, python -m tlapalero.servidor)  [F2', rebanada 1]
+  - POST /sesion (token), DELETE /sesion, GET /yo, POST /sesion/clave,
+    GET /salud (publico, minimo), GET /estado (solo root), GET /cambios y un
+    canal WebSocket /eventos (primer mensaje: token y desde).
+  - Cada peticion usa SU sesion (Aplicacion.como): varios usuarios a la vez sin
+    mezclarse ni tocar la sesion global del programa de escritorio.
+  - Tokens en memoria con vigencia deslizante de 12 h; se revocan al instante si
+    el usuario se desactiva; limite de intentos por direccion (10 / 5 min) ademas
+    del bloqueo por cuenta.
+  - Aviso de cambios: usa la tabla de auditoria como bitacora de cambios
+    (numero creciente). NO incluye accesos ni gestion de usuarios (solo root los
+    ve); "hasta" es el puntero para seguir. Reconexion = pedir /cambios desde el
+    ultimo numero visto.
+  - Protecciones de arranque: se NIEGA a abrirse a la red si no hay usuarios, si
+    existe una contraseña provisional, o si se pide 0.0.0.0 sin confirmar.
+    Por defecto solo escucha en la propia computadora. Apagado limitado a 5 s.
+  Respaldos (tlapalero/respaldo.py)
+  - Copia consistente con la API de respaldo de SQLite (valida aunque se este
+    vendiendo), config.json y opcionalmente imagenes; zip con SHA-256 por
+    archivo; copias extra identicas (USB/nube) verificadas; permisos 640.
+  - verificar: sumas de control + integridad de las bases + cadena de
+    auditoria. restaurar: verifica antes, no pisa datos (con --forzar los
+    aparta en anterior_*). limpiar: ultimo por dia (14), semana (8), mes (12).
+  Kit de instalacion (despliegue/)
+  - GUIA_SERVIDOR.md (SO, BIOS, instalacion paso a paso, red privada, primer
+    arranque, respaldos, pruebas de aceptacion, mantenimiento, fallas, nube).
+  - instalar_servidor.sh (repetible, con --simular), servicio systemd con
+    endurecimiento, respaldo diario 02:30 (timer), actualizaciones de
+    seguridad con reinicio 03:30, suspension bloqueada, cortafuegos que solo
+    abre el programa por la red privada y NO te deja fuera si instalas por SSH.
+  - Cambio de fondo: Aplicacion.sesion ahora puede ser por peticion.
+PROBADO
+  - 246 pruebas pasan, 7 se saltan, con Python 3.12 Y con 3.13.
+  - Servidor real (proceso aparte) con 6 clientes en vivo mientras OTRO proceso
+    graba 120 ventas: latencia venta→pantalla media 104 ms, p95 194 ms, max
+    201 ms; auditoria integra despues. (Antes del ajuste a 0.2 s era 257 ms.)
+  - Instalador ejecutado de verdad en un Ubuntu 24.04 (con simuladores solo de
+    systemctl, apt y ufw): usuario, permisos, entorno de Python, servicio de
+    respaldo y servidor corriendo COMO el usuario sin acceso; el servidor se
+    negó a abrirse con root/12345 y arranco tras cambiar la contraseña;
+    respaldo con el servidor trabajando; restauracion con auditoria integra.
+  - La simulacion previa encontro un error real del instalador (variable
+    SSH_CONNECTION inexistente al instalar desde el teclado): corregido; el
+    cortafuegos se probo en 5 escenarios, ninguno deja fuera al administrador.
+DESCUBIERTO / DECISIONES IMPORTANTES
+  - TAILSCALE: su plan gratuito (Personal) es solo para uso NO comercial; una
+    tlapalería es comercial => plan de pago (ver precio vigente), o WireGuard
+    propio con una VPS pequeña, o mover el servidor a una VPS. La guia compara
+    las tres; el servidor no depende de ninguna: escucha en la direccion que se
+    configure.
+  - DISPONIBILIDAD: con el servidor en casa, las 4 cajas del local dependen del
+    internet y la luz de la casa Y del internet del local (si el servidor
+    estuviera en el local, un corte de internet no las afectaria). Sin modo
+    offline, cualquier caida detiene las ventas. Mitigacion: no-break (tambien
+    para el modulo de internet), respaldo fuera de casa, plan B documentado y
+    criterios para pasar a una VPS (guia, seccion 11).
+  - Las bases de datos usaban synchronous=NORMAL: un apagon podia perder las
+    ultimas ventas. Ahora FULL en ambas (entrada 005).
+  - LIMITES HONESTOS: (1) las pantallas AUN NO se conectan al servidor: falta
+    la fase siguiente; (2) el servidor aun no expone los servicios (ventas,
+    inventario…); (3) el trafico va sin cifrado propio: depende de la red
+    privada (VPN) o de HTTPS; (4) los tokens viven en memoria: reiniciar el
+    servidor cierra las sesiones; (5) los respaldos NO van cifrados: cifrar la
+    copia que salga de casa (rclone crypt, disco cifrado); (6) las unidades de
+    systemd se validaron por sintaxis y el instalador en un contenedor sin
+    systemd: falta la prueba real en Ubuntu 26.04 con tu PC; (7) Tailscale, el
+    cortafuegos real y las pantallas del instalador de Ubuntu no se probaron;
+    (8) la configuracion del catalogo (config.json) no es segura entre hilos:
+    cuando lleguen las llamadas a servicios habra que serializarlas.
+PENDIENTE
+  - F3': llamadas a servicios por el servidor (con llaves de idempotencia),
+    cliente remoto (--servidor URL), copia local de lectura del catalogo y
+    precios, pantalla "Sincronizando…" y "Sin conexion".
+  - Datos del equipo: marca/modelo, RAM, SSD/HDD, no-break, proveedor y velocidad
+    de internet de casa y local, y si las 2 personas remotas usan Windows.
+  - Decidir la red privada (Tailscale de pago / WireGuard+VPS / servidor en VPS).
+
+
 ================================================================================
 DISEÑO: multiusuario, usuario root, auditoria y nube  (SOLO DISEÑO, NO HECHO)
 ================================================================================
@@ -686,6 +785,8 @@ CONCLUSION CORTA
    F2'  Servidor: API sobre el nucleo (sesiones, permisos, llamadas a servicios,
         WebSocket de eventos con el numero de auditoria). Pruebas con clientes
         simulados.
+        >> 1.ª REBANADA HECHA (entrada 006): sesiones, cambios, tiempo real,
+           respaldos y kit de instalacion. Falta: llamadas a servicios.
    F3'  Cliente remoto: la GUI y la consola hablan con el servidor ("--servidor
         URL"), copia local de lectura del catalogo/precios, pantalla de
         "Sincronizando" y de "Sin conexion".
@@ -719,7 +820,10 @@ PENDIENTES Y PREGUNTAS ABIERTAS (vivo)
   [ ] Confirmar los supuestos del descuento en efectivo (entrada 005).
   [ ] Revisar con el contador: claves SAT de confianza media/baja, IVA por
       producto, factura global (periodicidad y plazo).
-  [ ] F2': servidor API + eventos en tiempo real (ver ANALISIS, punto 5).
+  [~] F2': servidor API + eventos en tiempo real: 1.ª rebanada hecha (entrada 006); faltan las llamadas a servicios.
+  [ ] Instalar Ubuntu Server 26.04 LTS en la PC del servidor siguiendo despliegue/GUIA_SERVIDOR.md y correr el instalador.
+  [ ] Decidir la red privada (Tailscale de pago / WireGuard + VPS / servidor en VPS).
+  [ ] Hacer las pruebas de aceptacion de la guia (apagon, reinicio, caida de internet, restauracion).
   [ ] Probar el login, el cambio de clave y "restablecer-root" a mano en WSL.
   [ ] (Reemplazada por F2'-F5' del ANALISIS: no hace falta PostgreSQL por ahora.)
   [ ] Impresion directa ESC/POS (corte de papel, logo, codigo de barras).

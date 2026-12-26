@@ -89,6 +89,26 @@ class Auditoria:
         sql += " ORDER BY id DESC LIMIT ?"
         return [dict(f) for f in self.db.consultar(sql, p + [limite])]
 
+    def ultimo_id(self) -> int:
+        f = self.db.uno("SELECT COALESCE(MAX(id), 0) m FROM auditoria")
+        return f["m"]
+
+    OCULTOS_EN_CAMBIOS = ("auth.", "usuarios.")          # accesos y gestión de usuarios: solo los ve el root en la auditoría
+
+    def cambios(self, desde: int = 0, limite: int = 500) -> dict:
+        """Cambios con id > ``desde`` para que los clientes se pongan al día. Lo puede pedir cualquier usuario con sesión, por
+        eso trae solo lo mínimo (sin antes/después ni detalle) y NO incluye accesos ni gestión de usuarios.
+
+        ``hasta`` es el punto hasta donde ya se revisó (aunque no todo fuera visible): el cliente sigue desde ahí.
+        ``completo`` es False si había más de ``limite`` y hay que pedir de nuevo desde ``hasta``."""
+        filas = self.db.consultar(
+            "SELECT id, fecha_utc, usuario, accion, entidad, entidad_id FROM auditoria WHERE id>? ORDER BY id LIMIT ?",
+            (int(desde), int(limite) + 1))
+        completo = len(filas) <= limite
+        filas = filas[:limite]
+        visibles = [dict(f) for f in filas if not f["accion"].startswith(self.OCULTOS_EN_CAMBIOS)]
+        return {"hasta": filas[-1]["id"] if filas else int(desde), "completo": completo, "eventos": visibles}
+
     def verificar(self) -> tuple[bool, Optional[int], int]:
         """Recalcula la cadena. Devuelve (íntegra, id de la primera fila alterada o None, filas revisadas)."""
         self.app.exigir("verificar la auditoría", solo_root=True)

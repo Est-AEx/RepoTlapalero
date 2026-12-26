@@ -1,0 +1,40 @@
+[Unit]
+Description=Servidor de la tlapalería
+Documentation=file:///opt/tlapalero/app/despliegue/GUIA_SERVIDOR.md
+After=network-online.target tailscaled.service
+Wants=network-online.target
+# si la red privada tarda en levantar tras un reinicio, sigue intentándolo (no se rinde)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=tlapalero
+Group=tlapalero
+EnvironmentFile=/etc/tlapalero/servidor.env
+Environment=PYTHONPATH=/opt/tlapalero/app
+WorkingDirectory=/opt/tlapalero/app
+ExecStart=/opt/tlapalero/venv/bin/python -m tlapalero.servidor
+Restart=on-failure
+RestartSec=5
+# código 2 = el servidor se negó a abrirse a la red por seguridad (sin usuarios, clave provisional…): reintentar no ayuda
+RestartPreventExitStatus=2
+TimeoutStopSec=20
+
+# endurecimiento: el servicio solo puede escribir en sus carpetas de datos y respaldos
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tlapalero /var/backups/tlapalero
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

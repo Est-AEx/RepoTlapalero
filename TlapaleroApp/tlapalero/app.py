@@ -12,6 +12,7 @@ operación. Por eso, cerrar la app en cualquier momento no pierde nada de lo ya 
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import os
 from collections import deque
@@ -41,6 +42,12 @@ FORMATOS_PDF = {
     "simplificado": (GeneradorCatalogoSimplificado, "catalogo_simplificado"),
     "lista": (GeneradorListaPrecios, "catalogoPrecios"),
 }
+
+
+_SIN = object()
+# Sesión «de esta petición» (servidor con varios usuarios a la vez). Si no se activa con ``Aplicacion.como``, la sesión es la
+# única del programa de escritorio / consola, como siempre.
+_SESION_CTX: contextvars.ContextVar = contextvars.ContextVar("tlapalero_sesion", default=_SIN)
 
 
 class Aplicacion:
@@ -98,6 +105,29 @@ class Aplicacion:
         self.config_store.guardar(self.config)
         self.precios.cerrar()
         self.negocio.cerrar()
+
+    # ----------------------------------------------------------------- sesión
+    @property
+    def sesion(self):
+        """Sesión del usuario actual: la de la petición en curso (servidor) o la única del programa (escritorio)."""
+        v = _SESION_CTX.get()
+        return getattr(self, "_sesion_global", None) if v is _SIN else v
+
+    @sesion.setter
+    def sesion(self, valor) -> None:
+        if _SESION_CTX.get() is not _SIN:        # dentro de ``como``: la sesión es de esta petición, nunca global
+            _SESION_CTX.set(valor)
+        else:
+            self._sesion_global = valor
+
+    @contextmanager
+    def como(self, sesion):
+        """Ejecuta un bloque con la sesión de UN usuario (una petición del servidor) sin tocar la sesión global."""
+        token = _SESION_CTX.set(sesion)
+        try:
+            yield
+        finally:
+            _SESION_CTX.reset(token)
 
     # ---------------------------------------------------------------- permisos
     def exigir(self, accion: str = "", solo_root: bool = False) -> None:
