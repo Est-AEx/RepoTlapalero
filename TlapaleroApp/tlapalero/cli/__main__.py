@@ -22,6 +22,7 @@ def main(argv=None) -> int:
     g.add_argument("--salida")
     sub.add_parser("sembrar-root-provisional", help="Crea el usuario root provisional (solo si aún no hay usuarios)")
     sub.add_parser("restablecer-root", help="Recupera el acceso del root si olvidó su contraseña (solo desde esta computadora)")
+    sub.add_parser("reiniciar-usuarios", help="EMERGENCIA: borra TODOS los usuarios (con copia previa) para volver a crear el root")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
     app = Aplicacion.abrir(args.datos)
@@ -41,6 +42,10 @@ def main(argv=None) -> int:
             from .io import Consola
             from .usuarios import restablecer_root_consola
             return restablecer_root_consola(app, Consola())
+        if args.cmd == "reiniciar-usuarios":
+            from .io import Consola
+            from .usuarios import reiniciar_usuarios_consola
+            return reiniciar_usuarios_consola(app, Consola())
         if args.cmd == "generar":
             mats, etiqueta = app.catalogo.parsear_materiales(args.materiales)
             ruta = app.generar_pdf(args.formato, materiales=mats or None, etiqueta=etiqueta,

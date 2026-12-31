@@ -220,6 +220,22 @@ class ServicioUsuarios:
                       actor=(None, "(consola local)"))
         return f["usuario"]
 
+    def reiniciar_todos_local(self) -> list[str]:
+        """Recuperación TOTAL de emergencia: borra TODOS los usuarios (root incluido) para volver a crear el root desde
+        cero. NO exige sesión: solo debe llamarse desde la consola de la propia computadora
+        (``python run_cli.py reiniciar-usuarios``). No toca inventario, ventas, precios ni la auditoría (que sigue
+        encadenada y registra este reinicio). Devuelve los nombres de los usuarios eliminados."""
+        with self.db.transaccion():
+            filas = self.db.consultar("SELECT id, usuario, rol FROM usuarios ORDER BY id")
+            if not filas:
+                raise ErrorAuth("Todavía no hay usuarios creados: no hay nada que reiniciar")
+            nombres = [f["usuario"] for f in filas]
+            self._aud("auth.reiniciar_usuarios", "", f"se eliminaron {len(nombres)} usuario(s) desde la consola local: "
+                      + ", ".join(nombres), antes={"usuarios": nombres}, actor=(None, "(consola local)"))
+            self.db.ejecutar("DELETE FROM usuarios")
+        self.app.sesion = None
+        return nombres
+
     # ------------------------------------------------------------------ sesión
     def login(self, usuario: str, clave: str) -> Sesion:
         usuario = (usuario or "").strip()

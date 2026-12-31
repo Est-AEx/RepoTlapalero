@@ -12,3 +12,5 @@ dist/
 data/negocio.db*
 data/salidas/
 data/respaldos/
+
+.venv-empaquetado/

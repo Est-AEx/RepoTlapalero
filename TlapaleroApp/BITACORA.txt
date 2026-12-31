@@ -1081,3 +1081,59 @@ PENDIENTES Y PREGUNTAS ABIERTAS (vivo)
   [ ] Sacar data/ de git: git rm -r --cached TlapaleroApp/data
   [ ] Productos con IVA exento / tasa 0; descuentos por cliente; devoluciones parciales;
       compras a proveedores (hoy solo "recibir pedido").
+
+
+--------------------------------------------------------------------------------
+ENTRADA 011 · 2026-12-30 · Empaquetado: instaladores de escritorio (Windows), servidor y APK
+--------------------------------------------------------------------------------
+PEDIDO
+  Poder empaquetar cada app en un instalador propio, SIN instalarla ahora, para
+  instalarla después.
+HECHO  (carpeta TlapaleroApp/empaquetado/, guía en empaquetado/LEEME.md)
+  - Escritorio Windows: receta PyInstaller (tlapos.spec: TlapOS.exe + TlapOS-Consola.exe),
+    instalador Inno Setup (tlapos.iss, por usuario, sin administrador) y construir.ps1.
+    Los datos van a %LOCALAPPDATA%\TlapOS\data y no se borran al actualizar/desinstalar;
+    catálogo y precios iniciales se copian solo si no existen; fotos opcionales.
+  - tlapalero/paths.py: si el programa corre empaquetado, la carpeta de datos por omisión
+    es la del usuario (no la del programa instalado).
+  - Servidor: construir_instalador_servidor.sh genera UN archivo .run (con .sha256) que
+    desempaqueta y ejecuta despliegue/instalar_servidor.sh con las mismas opciones.
+  - Android: TlapaleroMovil/tools/empaquetar_apk.sh (prueba / crear-llave / release firmado).
+PROBADO
+  En Linux: PyInstaller construyó la carpeta y TlapOS-Consola generó un PDF usando la
+  carpeta de datos del usuario y TlapOS (GUI) arrancó sin errores (offscreen); el .run se
+  desempaquetó y se ensayó con --simular; APK de prueba y APK firmado (llave desechable,
+  firma verificada). El primer intento de assembleRelease falló una vez y funcionó al
+  repetirlo (probable fallo de red al resolver dependencias).
+  NO probado: .exe e instalador de Windows (requieren Windows + Inno Setup); instalación
+  real de cualquiera de los tres paquetes; ejecución del APK en un teléfono.
+AVISOS
+  - El instalador de Windows no está firmado: SmartScreen mostrará «editor desconocido».
+  - La llave de firma del APK (.jks) debe respaldarse y no subirse al repo.
+  - El escritorio instalado sigue trabajando con datos locales: aún no se conecta al
+    servidor (fase F3').
+
+
+--------------------------------------------------------------------------------
+ENTRADA 012 · 2026-12-30 · Recuperación total de usuarios: «reiniciar-usuarios»
+--------------------------------------------------------------------------------
+PEDIDO
+  Se olvidó la contraseña del root. Poder dejar la base SIN ningún usuario para volver
+  a crearlo y guardar bien la contraseña.
+HECHO
+  - python run_cli.py reiniciar-usuarios: pide la frase BORRAR USUARIOS, guarda una copia
+    consistente de negocio.db en respaldos/ (negocio-antes-de-reiniciar-usuarios-FECHA.db),
+    borra TODOS los usuarios y deja el programa sin login. Solo desde la consola de la
+    propia computadora; queda en la auditoría (auth.reiniciar_usuarios, actor «consola
+    local»). No toca inventario, ventas, precios ni la cadena de auditoría.
+  - Ya existía restablecer-root (cambia solo la contraseña del root, conserva usuarios):
+    es la opción más ligera si el root sigue existiendo.
+PROBADO
+  4 pruebas nuevas (tests/test_reiniciar_usuarios.py): reinicio y nuevo root con la clave
+  vieja invalidada, copia previa y auditoría íntegra, frase exacta obligatoria, sin
+  usuarios; y corrida real de la orden en una carpeta temporal.
+AVISOS
+  - La copia previa contiene los hashes de las contraseñas viejas: protégela o bórrala
+    cuando ya no la necesites.
+  - Con el servidor encendido, reinícialo después para cerrar las sesiones abiertas.
+  - Tras crear el root nuevo: guardar la contraseña en un gestor o impresa bajo llave.

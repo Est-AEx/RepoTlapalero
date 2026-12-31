@@ -7,11 +7,15 @@ pise lo que el usuario ya capturó.
 Orden de resolución de la carpeta de datos:
   1. Argumento explícito (--datos RUTA en la consola / en la GUI).
   2. Variable de entorno TLAPALERO_DATOS.
-  3. ``TlapaleroApp/data`` (junto al código).
+  3. Programa instalado con el instalador (empaquetado con PyInstaller): una carpeta del usuario
+     (Windows: ``%LOCALAPPDATA%\\TlapOS\\data``; Linux/macOS: ``~/.local/share/TlapOS/data``), porque la
+     carpeta del programa instalado no se debe usar para guardar datos ni sobrevive a las actualizaciones.
+  4. ``TlapaleroApp/data`` (junto al código, al correr desde el repositorio).
 """
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,11 +69,26 @@ class Rutas:
         return self
 
 
+def esta_empaquetada() -> bool:
+    """True cuando corre desde el instalador (PyInstaller), no desde el código fuente."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def datos_por_omision() -> Path:
+    if esta_empaquetada():
+        if os.name == "nt":
+            base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        else:
+            base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+        return base / "TlapOS" / "data"
+    return RAIZ_APP / "data"
+
+
 def resolver_rutas(datos: str | os.PathLike | None = None) -> Rutas:
     if datos:
         base = Path(datos)
     elif os.environ.get("TLAPALERO_DATOS"):
         base = Path(os.environ["TLAPALERO_DATOS"])
     else:
-        base = RAIZ_APP / "data"
+        base = datos_por_omision()
     return Rutas(base.expanduser().resolve())

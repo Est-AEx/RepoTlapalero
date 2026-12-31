@@ -188,3 +188,40 @@ def restablecer_root_consola(app, io) -> int:
         return 1
     io.decir(f"✓ Listo. Entra como «{usuario}» con la contraseña temporal; el programa te pedirá elegir una nueva.")
     return 0
+
+
+def reiniciar_usuarios_consola(app, io) -> int:
+    """``python run_cli.py reiniciar-usuarios``: borra TODOS los usuarios (por si se perdió la contraseña del root y de
+    todos los demás). Antes guarda una copia de la base en ``respaldos/``. Después el programa queda sin usuarios y sin
+    login: se vuelve a crear el root en el menú 22 (o con ``sembrar-root-provisional``)."""
+    import sqlite3
+    from datetime import datetime
+    if not app.usuarios.requiere_login:
+        io.decir("Todavía no hay usuarios creados: no hay nada que reiniciar.")
+        return 1
+    io.decir("REINICIO DE USUARIOS (emergencia)\n"
+             "Se borrarán TODOS los usuarios, el root incluido, y el programa quedará SIN usuarios y sin contraseña.\n"
+             "NO se tocan inventario, ventas, precios ni la auditoría (el reinicio queda anotado en ella).\n"
+             "Antes se guarda una copia de seguridad de la base. Solo funciona desde esta computadora.\n"
+             "Si usas el servidor, reinícialo después para que cierre las sesiones abiertas.")
+    if io.preguntar("Escribe BORRAR USUARIOS para continuar") != "BORRAR USUARIOS":
+        io.decir("Cancelado.")
+        return 1
+    app.rutas.respaldos.mkdir(parents=True, exist_ok=True)
+    copia = app.rutas.respaldos / f"negocio-antes-de-reiniciar-usuarios-{datetime.now():%Y%m%d-%H%M%S}.db"
+    destino = sqlite3.connect(copia)
+    try:
+        app.negocio._con.backup(destino)                 # copia consistente aunque la base esté en uso
+    finally:
+        destino.close()
+    try:
+        nombres = app.usuarios.reiniciar_todos_local()
+    except ErrorAuth as e:
+        io.decir(f"✗ {e}")
+        return 1
+    io.decir(f"✓ Listo: se eliminaron {len(nombres)} usuario(s): {', '.join(nombres)}.\n"
+             f"  Copia de seguridad previa: {copia}\n"
+             "  Ahora crea el root de nuevo: abre el programa → menú 22 (Usuarios y seguridad) → Crear usuario root,\n"
+             "  o con  python run_cli.py sembrar-root-provisional  (y cámbiale la contraseña enseguida).\n"
+             "  GUARDA la contraseña nueva en un gestor de contraseñas o impresa bajo llave.")
+    return 0
