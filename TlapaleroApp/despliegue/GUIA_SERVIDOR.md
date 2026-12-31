@@ -58,7 +58,33 @@ Una laptop también sirve: su batería hace de mini no-break (en Ubuntu Server, 
 
 ---------------------------------------------------------------------------------------------------
 
-## 4. La red privada (4 cajas en el local + 2 remotas + servidor en tu casa)
+## 3b. Dos modos de servidor: «local» y «red privada»
+
+El servidor puede estar **en el local** (recomendado: las ventas no dependen de internet) y trabajar en uno de dos modos
+(se elige al instalar con `--modo`, o después en `/etc/tlapalero/servidor.env` → `TLAPALERO_MODO`):
+
+| | `local` (por omisión) | `red-privada` |
+|---|---|---|
+| Quién entra | Solo equipos de la red del local (Wi-Fi/cable) | La red del local **y** la VPN |
+| Desde el local | Todo | Todo (ventas, precios, facturas, usuarios…) |
+| Desde la VPN | Rechazado | **Solo consultar, cotizar y mover inventario** (ajustes, conteos, escaneo, ingreso de pedidos). Sin ventas, cancelaciones, precios, facturación, carteras ni usuarios |
+| Internet abierto | Rechazado | Rechazado |
+| `TLAPALERO_ESCUCHAR` | La IP fija del servidor en el local | `0.0.0.0` (el servidor mismo clasifica cada conexión por su origen; el cortafuegos solo abre lo necesario) |
+
+La clasificación es por dirección de origen: lo que llega desde el rango de la VPN (`TLAPALERO_RED_PRIVADA`, por omisión
+`100.64.0.0/10` de Tailscale; con WireGuard pon el tuyo, p. ej. `10.8.0.0/24`) cuenta como «remoto». Las apps ya lo saben:
+la app Android oculta «Vender» y muestra un aviso cuando entras por la VPN.
+
+> **Sobre la licencia de Tailscale:** su plan gratuito dice «uso no comercial». Que desde la VPN no se vendan cosas no
+> necesariamente lo vuelve no comercial (es el mismo negocio). Confírmalo con Tailscale (tailscale.com/pricing y sus
+> términos) antes de contar con que sea gratis; **WireGuard** no tiene ese problema.
+
+Cambiar de modo después: editar `servidor.env` y `sudo systemctl restart tlapalero-servidor`; si pasas a `red-privada`,
+además abre el puerto en la VPN: `sudo ufw allow in on tailscale0 to any port 8765 proto tcp`.
+
+---------------------------------------------------------------------------------------------------
+
+## 4. La red privada (solo para el modo `red-privada`: gente fuera del local)
 
 Todas las computadoras —las del local, las 2 remotas y el servidor— entran a una **red privada cifrada**. Así **no abres puertos en el router de tu casa**, no necesitas IP fija y el servidor no es visible desde internet.
 

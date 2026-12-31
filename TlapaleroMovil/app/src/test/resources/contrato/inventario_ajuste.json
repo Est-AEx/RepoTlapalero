@@ -1,0 +1,7 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "existencia": 7,
+  "alerta": null
+ }
+}

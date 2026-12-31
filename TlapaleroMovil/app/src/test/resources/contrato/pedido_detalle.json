@@ -1,0 +1,78 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "id": 1,
+  "fecha": "2026-12-31 02:22:22",
+  "proveedor_id": 1,
+  "proveedor": "Truper Mayoreo",
+  "nota": "",
+  "estado": "abierta",
+  "con_faltante": 1,
+  "cerrada_en": null,
+  "renglones": [
+   {
+    "codigo": "0000",
+    "pedida": 5,
+    "recibida": 7,
+    "faltan": 0,
+    "de_mas": 2,
+    "no_pedido": false,
+    "descripcion": "COB-L-TRAMO TUBO-½\""
+   },
+   {
+    "codigo": "0001",
+    "pedida": 3,
+    "recibida": 0,
+    "faltan": 3,
+    "de_mas": 0,
+    "no_pedido": false,
+    "descripcion": "COB-L-TRAMO TUBO-¾\""
+   }
+  ],
+  "faltan_total": 3,
+  "de_mas_total": 2,
+  "etiqueta": "FALTÓ MATERIAL",
+  "log": [
+   {
+    "id": 4,
+    "fecha": "2026-12-31 02:22:22",
+    "orden_id": 1,
+    "recepcion_id": 1,
+    "codigo": "0001",
+    "tipo": "faltante",
+    "cantidad": 3,
+    "detalle": "Faltó material en el pedido #1: 3 de 0001 (pedidas 3, recibidas 0)"
+   },
+   {
+    "id": 3,
+    "fecha": "2026-12-31 02:22:22",
+    "orden_id": 1,
+    "recepcion_id": 1,
+    "codigo": "0000",
+    "tipo": "excedente",
+    "cantidad": 2,
+    "detalle": "En el pedido #1 llegaron 2 de más de 0000 (pedidas 5, recibidas 7)"
+   },
+   {
+    "id": 2,
+    "fecha": "2026-12-31 02:22:22",
+    "orden_id": 1,
+    "recepcion_id": 1,
+    "codigo": "0000",
+    "tipo": "recibido",
+    "cantidad": 7,
+    "detalle": "Llegaron 7 (acumulado 7 de 5)"
+   },
+   {
+    "id": 1,
+    "fecha": "2026-12-31 02:22:22",
+    "orden_id": 1,
+    "recepcion_id": null,
+    "codigo": "",
+    "tipo": "pedido",
+    "cantidad": 8,
+    "detalle": "2 producto(s) pedidos a Truper Mayoreo"
+   }
+  ]
+ }
+}

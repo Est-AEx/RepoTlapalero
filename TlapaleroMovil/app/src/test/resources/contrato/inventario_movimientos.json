@@ -1,0 +1,19 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "fecha": "2026-12-31 02:22:22",
+   "delta": -1,
+   "resultante": 3,
+   "motivo": "venta",
+   "referencia": "venta 000001"
+  },
+  {
+   "fecha": "2026-12-31 02:22:22",
+   "delta": 4,
+   "resultante": 4,
+   "motivo": "alta / conteo",
+   "referencia": ""
+  }
+ ]
+}

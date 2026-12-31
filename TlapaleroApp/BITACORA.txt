@@ -514,6 +514,248 @@ PENDIENTE
   - Decidir la red privada (Tailscale de pago / WireGuard+VPS / servidor en VPS).
 
 
+--------------------------------------------------------------------------------
+ENTRADA 007 · 2026-12-30 · Pulido del programa base: TlapOS, temas, margen, existencia, codigos de fabricantes
+--------------------------------------------------------------------------------
+PEDIDO
+  Antes de seguir con el servidor, pulir el programa base: ventana de
+  configuracion con temas de color; llamarlo TlapOS (editable); arreglar los
+  colores de celdas invalidas en modo oscuro; margen mas grueso y configurable;
+  abrir siempre en tamaño cuadrado; columna "En existencia" (numero en verde /
+  "∅" en rojo) en todo lugar donde se muestre un producto; una SEGUNDA biblioteca
+  de codigos de barras (bases de fabricantes como Truper) que reconozca lo que se
+  escanee y dispare ALARMA si algun guardado repite un codigo; corregir el
+  selector "fantasma" y poder deseleccionar registros; entregar solo .patch;
+  preparar la base para una app movil de escaneo (+1 al inventario por lectura).
+HECHO
+  Apariencia (gui/temas.py, gui/apariencia.py, core/preferencias.py)
+  - 6 temas: claro, oscuro, medianoche, ferreteria, bosque, contraste alto.
+    Cada color es una PAREJA (fondo, texto) y se mide el contraste WCAG: ninguna
+    pareja de ningun tema baja de 4.5 (minimos entre 4.98 y 6.64). Eso arregla
+    las celdas invalidas del modo oscuro (rojo/ambar/verde/gris con su texto).
+  - Tamaño de letra (4 niveles), margen de las ventanas (6-40 px, 18 por
+    defecto) y "mostrar ∅ tambien en lo que no se controla". Se guardan por
+    computadora en preferencias.json (tolera archivos danados).
+  - Configuracion > pestaña "Apariencia" (primera): tema con muestras, letra,
+    margen, nombre del programa, "Restablecer".
+  - Nombre del programa: "TlapOS" por defecto, editable (1-30 caracteres) y
+    guardado en los datos del negocio; se ve en titulo, barra lateral, consola.
+  - Ventana siempre CUADRADA (~90 % del lado menor de la pantalla, tope 1100) y
+    centrada; las paginas van dentro de un area con scroll y las etiquetas largas
+    se ajustan, asi ninguna pagina ancha agranda la ventana.
+  - Selector "fantasma": el estilo propio apaga el desplegable de tipo popup que
+    dejaba la imagen pegada.
+  - Tablas: se deselecciona con clic en vacio, clic en la fila ya elegida o Esc.
+  Existencia
+  - Columna "En existencia" a la derecha en Precios (tabla y vista previa del
+    cambio masivo), Cotizar, Ventas, Inventario, Alertas, Claves SAT, etc.
+    Numero verde si hay; ∅ rojo si no hay; "—" gris si no se controla.
+  Codigos de barras de fabricantes (core/codigos_externos.py, esquema v5)
+  - Biblioteca independiente del catalogo: GTIN canonico de 14 digitos con
+    digito de control; importa CSV/Excel con deteccion de columnas (o elegidas a
+    mano), recupera ceros iniciales perdidos por Excel, simula antes de guardar.
+  - Un codigo no se repite NUNCA: importar, agregar o editar algo que choque con
+    datos distintos dispara AlarmaCodigoDuplicado (sonido + ventana) y no pisa lo
+    existente. Se puede vincular cada codigo a un producto propio.
+  - Pagina "Códigos de barras" (GUI) y menu 24 (consola). Ventas y Cotizar
+    reconocen tambien los codigos de fabricante. Se excluyen las "casillas
+    libres" (materiales G-Z sin nombre) para que basura leida no sume inventario.
+  Escaneo para inventario (+1) y servidor
+  - inventario.escanear(): cada lectura suma 1, da de alta el producto si hace
+    falta y avisa de alertas; queda en la auditoria (una sola anotacion por lote).
+  - Servidor: GET /codigos/resolver y POST /inventario/escanear con llave de
+    idempotencia (solicitud_id): reintentar la misma lectura NO suma dos veces
+    (tabla solicitudes; se purgan a los 7 dias). Esta es la base de la app movil.
+PROBADO
+  - Suite completa: 321 pruebas OK, 7 omitidas (antes: 246). Nuevas: codigos
+    externos/preferencias, contraste de todos los temas, 20 telefonos
+    escaneando a la vez contra el servidor, GUI (temas, columna, deseleccion,
+    alarmas, escaneo, ventana cuadrada, margen, pestaña Apariencia).
+  - Capturas en pantalla virtual de 3 temas revisadas a ojo (modo oscuro legible).
+  NO probado: la GUI real en tu WSL, el "fantasma" del selector en tu equipo (solo
+  se verifico que el estilo cambia el tipo de desplegable), impresora termica,
+  instalacion real de Ubuntu, la app movil (aun no existe).
+ENTREGADO
+  tlapos-apariencia-codigos.patch (incremental sobre tu repositorio actual).
+DESCUBIERTO
+  - Con muchas ventanas vivas, repintar la hoja de estilos era carisimo (la GUI
+    pasaba de 10 s a 100 s): el estilo se instala una vez y la paleta solo se
+    reaplica si cambia el tema o la letra.
+  - En WSL la GUI puede necesitar el plugin xcb: gui/__main__.py lo elige solo si
+    existe la libreria xcb-cursor y no fijaste QT_QPA_PLATFORM.
+  - Se perdio el directorio de trabajo de esta sesion a mitad de la tarea; se
+    reconstruyo desde tu repositorio + el registro de comandos y se volvio a pasar
+    toda la suite (mismos resultados). Conviene aplicar el parche y subirlo a git
+    cuanto antes.
+APP MOVIL (propuesta, aun sin construir)
+  Pagina web (PWA) servida por el propio servidor: abre la camara del telefono,
+  lee EAN/UPC y manda POST /inventario/escanear (+1). Sin instalar nada y con la
+  misma clave de usuario. La camara exige HTTPS o localhost: por la red privada se
+  sirve con certificado (Tailscale/Caddy). Alternativa: app nativa (mas trabajo).
+
+
+--------------------------------------------------------------------------------
+ENTRADA 008 · 2026-12-30 · Pedidos realizados e «Ingreso de pedidos» (cotejo de llegadas)
+--------------------------------------------------------------------------------
+PEDIDO
+  (1) Que el programa base tenga, dentro de Inventario, una sección «Ingreso de
+  pedidos»: se elige a qué pedido ya solicitado corresponde lo que llega y se va
+  cotejando qué llegó y qué no. Si llegan MÁS piezas de las pedidas, se agregan y
+  el log dice cuántas de más. Si NO llega un material, el pedido queda en la lista
+  de pedidos realizados con la etiqueta «faltó material» y se recuerda al
+  proveedor hasta que se reabra y se registre. Si llega algo que no estaba en el
+  pedido, se agrega y el log lo anota. También un ingreso SIN pedido, con código
+  de barras. (2) Una app Android (APK) con las mismas funciones, pensada sobre todo
+  para registrar llegadas de inventario, tanto en teléfono como en tableta.
+HECHO (parte 1 completa; la parte 2 queda por definir, ver abajo)
+  core/recepciones.py (ServicioRecepciones, app.recepciones) y esquema v6
+  - Tablas: ordenes_compra, orden_items (pedida/recibida), recepciones,
+    recepcion_items y orden_log (el log: pedido, recibido, excedente, no_pedido,
+    faltante, sin_pedido, cerrada, cancelada).
+  - crear_orden / orden_desde_lista (convierte la lista de pedidos pendientes y
+    la marca como «pedido»), registrar_llegada, cerrar_orden, cancelar_orden,
+    recordatorios, texto_recordatorio, log.
+  - Una llegada es atómica (todos los renglones o ninguno), acepta códigos
+    internos y códigos de barras de fabricante vinculados, da de alta lo que no se
+    controlaba y acumula llegadas parciales hasta completar. Un pedido «completo»
+    o «cerrado con faltante» deja de recordarse; uno con faltante queda «FALTÓ
+    MATERIAL» hasta que llegue lo que falta.
+  - Auditoría: pedidos.crear / pedidos.ingreso (con lo que faltó y lo de más) /
+    pedidos.cerrar / pedidos.cancelar.
+  Pantalla: Inventario > «Pedidos realizados» (lista con etiquetas de color,
+  detalle + log, recordatorios con texto para copiar, cerrar, cancelar) e
+  «Ingreso de pedidos» (elige pedido o «sin pedido», escanea, ve en vivo
+  pedidas/recibidas/faltarían/de más/no pedido, confirma).
+  Consola: menú Inventario → Pedidos realizados, Ingreso de pedidos, Recordatorios.
+  Servidor (base de la app móvil): GET /proveedores, GET /pedidos, GET /pedidos/{id}
+  (con log), GET /pedidos/recordatorios, POST /pedidos, POST /recepciones con
+  solicitud_id (reintento seguro: no suma dos veces).
+PROBADO
+  - Suite completa: 337 pruebas OK, 7 omitidas (antes 321). Nuevas: 11 de núcleo
+    (completo, de más, faltante + recordatorio + reapertura, parcial acumulado,
+    no pedido, sin pedido, código de fabricante, todo-o-nada, lista→pedido,
+    cerrar/cancelar, auditoría), 2 de API (con reintento), 2 de GUI, 1 de consola.
+  NO probado: la pantalla en tu WSL; que el lector de código de barras USB mande
+  Enter al final (lo normal), que se probó solo tecleando.
+LIMITES
+  - Los pedidos realizados aún no van dentro del paquete de Intercambio
+    (exportar/importar); sí quedan en los respaldos de la base.
+  - No se hace cálculo de costos ni cuentas por pagar: solo cantidades.
+PARTE 2 — APP ANDROID (pendiente de decidir la tecnología)
+  Opciones: (A) PWA servida por el servidor y empaquetada como APK (Capacitor):
+  una sola base de código web, cámara para leer códigos, instalable en teléfono
+  y tableta; (B) app nativa Kotlin: mejor cámara, mucho más trabajo; (C) app en
+  Python (Kivy/BeeWare): reutiliza lenguaje pero es lenta y frágil en Android.
+  Recomendada: A. Construir el APK requiere Android SDK; si no se puede generar
+  aquí se entrega el proyecto listo y la guía para compilarlo en tu PC.
+
+
+
+ENTRADA 009 · 2026-12-31 · API completa del servidor + app Android nativa (TlapOS móvil)
+--------------------------------------------------------------------------------
+PEDIDO
+  Una aplicación dedicada para teléfono y tableta Android (interfaz propia, no una
+  página adaptada) que haga TODO lo que hace el programa, con énfasis en registrar
+  llegadas de inventario (Ingreso de pedidos con cámara). Tecnología elegida: nativa
+  Kotlin. Entrega: todo en una sola vez. Y que el programa base quede preparado.
+HECHO
+  Servidor (servidor/rutas_negocio.py, ~480 líneas; web.py solo lo registra)
+  - Toda la operación del negocio por HTTP, con la sesión del usuario (mismos
+    permisos y misma auditoría que en el escritorio): catálogo navegable y búsqueda
+    (código, código de barras o texto), precios (individual, masivo con vista
+    previa, deshacer), cotizar (+PDF), ventas (+ticket txt/pdf, nota PDF, cancelar,
+    resumen), inventario (alta/conteo, ajustes, mínimo global, alertas, lista de
+    pedidos), códigos de fabricantes, carteras, SAT, facturación (+.zip para
+    exportar), negocio, usuarios y auditoría (+verificación de la cadena).
+  - Las operaciones que no deben repetirse (venta, ajuste, precios masivos,
+    escaneo, llegada) llevan solicitud_id: si la app reintenta tras un corte, el
+    servidor devuelve la misma respuesta con repetida=true y no duplica.
+  - Nuevo: POST /pedidos/{id}/cerrar y /cancelar (faltaban para la app).
+  - Errores en español en {"detail": ...}: 400 negocio, 401 sin sesión, 403 permiso,
+    404 no existe.
+  App (TlapaleroMovil/, Kotlin 2.0, Jetpack Compose, OkHttp, CameraX + ML Kit)
+  - Pantallas: Inicio, Vender, Cotizar, Ventas, Inventario (Existencias, Alertas,
+    Por pedir, Pedidos realizados, INGRESO DE PEDIDOS), Catálogo, Precios, Códigos
+    de fabricantes, Clientes y proveedores, Claves SAT, Facturación, Usuarios y
+    auditoría (root), Ajustes (6 temas, negocio, contraseña, sesión).
+  - Adaptable: teléfono = barra inferior + «Más»; tableta = riel; tableta grande =
+    menú lateral; las listas se muestran lista + detalle lado a lado.
+  - Ingreso de pedidos: elegir pedido o «sin pedido», cámara/teclado/lector que
+    «teclea», cotejo en vivo (llegó todo / falta / de más / fuera de pedido),
+    confirmación con resumen, código de barras desconocido → se vincula ahí mismo,
+    resultado con FALTÓ MATERIAL. La llave de reintento solo se reutiliza si la
+    llegada es idéntica.
+  - Tiempo real: WebSocket /eventos; las pantallas se recargan solas cuando alguien
+    más cambia algo; avisos «Sincronizando…» y «Sin conexión» (sin modo offline:
+    así nunca hay datos divididos).
+  - Los totales (IVA incluido, descuento por efectivo) los calcula SIEMPRE el
+    servidor; la app solo los muestra.
+  - tools/generar_contrato.py graba 50 respuestas reales del servidor; las pruebas
+    de Kotlin las leen (si el servidor cambia, se rompe en la prueba, no en el
+    teléfono). tools/generar_temas.py copia los 6 temas del escritorio.
+PROBADO
+  - Python: suite completa 348 pruebas OK, 7 omitidas (antes 337; +11 de la API).
+  - Kotlin: 8 de contrato (modelos contra respuestas reales), 11 del cliente HTTP
+    (token, errores, sesión vencida, sin conexión, llaves de reintento), 2 de
+    temas (contraste ≥ 4.5 en todos los pares de los 6 temas).
+  - Pantallas: se escribió PantallasTest (Compose + Robolectric contra un servidor
+    TlapOS real: ingreso completo de un pedido que cierra el pedido y suma al
+    inventario, venta en efectivo con 8 % de descuento, y que cada sección abre sin
+    error, también en modo tableta). NO SE PUDO EJECUTAR AQUÍ: la descarga del
+    runtime de Android de Robolectric fue bloqueada por el límite de peticiones
+    de Maven Central (429) durante más de una hora. Compila, pero no ha corrido ni
+    una vez: puede fallar la primera vez que la corras en tu PC.
+  - El APK de depuración (43 MB) compila y se genera; no se instaló en ningún equipo.
+  NO probado: en teléfono/tableta reales ni emulador; la cámara leyendo etiquetas
+  reales; lectores Bluetooth (deberían funcionar como teclado); instalar el APK.
+LÍMITES
+  - Editar la ESTRUCTURA del catálogo (materiales, tipos, medidas, colores) y generar
+    el catálogo en PDF siguen siendo del escritorio.
+  - HTTP sin TLS: solo dentro de la VPN. Teléfonos y tabletas deben estar en la VPN.
+  - Un mismo código escaneado dos veces seguidas se ignora 1.8 s (evita sumar doble si la
+    cámara se queda sobre la etiqueta); para dos piezas iguales, espera o usa «+».
+  - Imprimir en térmica desde el teléfono: se comparte el ticket como PDF/texto.
+
+
+ENTRADA 010 · 2026-12-30 · Modos del servidor: «local» y «red privada» (VPN sin ventas)
+--------------------------------------------------------------------------------
+PEDIDO
+  El servidor estará EN EL LOCAL (ahí está lo comercial). Poder elegir entre un
+  servidor solo local o uno que además acepte la red privada (VPN), pero que por la
+  VPN NO se hagan ventas: solo ajustes de inventario y cotizaciones. Idea: así la
+  VPN es uso «no de venta» y se podrían usar los planes gratuitos.
+HECHO
+  - TLAPALERO_MODO / --modo: «local» (por omisión) o «red-privada». TLAPALERO_RED_PRIVADA /
+    --red-privada: rango de la VPN (por omisión 100.64.0.0/10 de Tailscale; WireGuard: el tuyo).
+  - Cada petición se clasifica por su dirección de origen: «local» (esta PC o red
+    privada del local), «remoto» (dentro del rango de la VPN; gana sobre «local»,
+    porque WireGuard usa rangos 10.x) o «fuera» (internet).
+  - fuera → 403 siempre. remoto en modo local → 403. remoto en modo red-privada: puede
+    LEER todo y ESCRIBIR solo cotizaciones, inventario (ajustes, conteo, escaneo),
+    ingreso/creación de pedidos y códigos de fabricantes; todo lo demás → 403 con
+    mensaje claro (ventas, cancelar, precios, facturación, carteras, SAT, negocio, usuarios).
+  - También el canal de eventos (WebSocket) respeta el modo.
+  - Respuestas de sesión (login, /yo): origen, modo, puede_vender. La app Android oculta
+    «Vender», pone «Cotizar» en su lugar y muestra un aviso cuando entra por la VPN.
+  - Arranque: en red-privada se admite escuchar en 0.0.0.0 (atiende local + VPN) porque
+    el filtro por origen protege; se siguen exigiendo usuarios y sin clave provisional.
+  - Instalador: --modo y --red-privada; el cortafuegos abre el puerto a las redes del
+    local siempre y a tailscale0 solo en modo red-privada. Guía: sección 3b.
+PROBADO
+  - Pruebas nuevas (tests/test_modos_servidor.py): clasificación de direcciones (incluye
+    WireGuard y IPv4 mapeada), lista de lo permitido, modo local rechaza VPN e internet,
+    red-privada (venta local sí; desde VPN cotizar/inventario sí y 5 operaciones no),
+    WebSocket por modo, validación de arranque. Suite completa: 354 pruebas OK, 7 omitidas (antes 348).
+  NO probado: con Tailscale/WireGuard reales (la dirección que ve el servidor debe ser la
+    de la VPN: sin NAT de subredes ni nodos de salida); instalador en Ubuntu real.
+LÍMITES / AVISOS
+  - El filtro es por dirección de red, no por usuario: cualquiera DENTRO de la VPN está
+    limitado aunque sea root. Para tareas de administración (precios, usuarios) hay que
+    estar en el local.
+  - La licencia gratuita de Tailscale (uso no comercial) NO queda resuelta por esto: que
+    no se vendan cosas por la VPN no la vuelve no comercial. Confirmarlo con Tailscale;
+    WireGuard propio no tiene ese problema.
+
 ================================================================================
 DISEÑO: multiusuario, usuario root, auditoria y nube  (SOLO DISEÑO, NO HECHO)
 ================================================================================
@@ -820,6 +1062,11 @@ PENDIENTES Y PREGUNTAS ABIERTAS (vivo)
   [ ] Confirmar los supuestos del descuento en efectivo (entrada 005).
   [ ] Revisar con el contador: claves SAT de confianza media/baja, IVA por
       producto, factura global (periodicidad y plazo).
+  [x] Pulido del programa base: TlapOS, temas, margen, existencia, codigos de fabricantes (entrada 007).
+  [x] Pedidos realizados e «Ingreso de pedidos» con cotejo (entrada 008).
+  [x] App Android nativa (Kotlin) + API completa (entrada 009).
+  [ ] Compilar el APK en tu PC (TlapaleroMovil/GUIA_APP_ANDROID.md), instalarlo y probar: cámara, pedidos, ventas. Poner el teléfono/tableta en la VPN.
+  [ ] Probar la GUI nueva en WSL (temas, selector que dejaba imagen fantasma, ventana cuadrada).
   [~] F2': servidor API + eventos en tiempo real: 1.ª rebanada hecha (entrada 006); faltan las llamadas a servicios.
   [ ] Instalar Ubuntu Server 26.04 LTS en la PC del servidor siguiendo despliegue/GUIA_SERVIDOR.md y correr el instalador.
   [ ] Decidir la red privada (Tailscale de pago / WireGuard + VPS / servidor en VPS).

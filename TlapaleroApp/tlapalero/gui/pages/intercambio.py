@@ -10,7 +10,8 @@ from ..util import abrir_ruta, avisar, confirmar, seguro
 
 DESCRIPCION = {"config": "Catálogo (materiales, subtipos, medidas, restricciones…)", "precios": "Precios",
                "inventario": "Existencias y mínimos", "pedidos": "Lista de pedidos", "clientes": "Cartera de clientes",
-               "proveedores": "Cartera de proveedores", "negocio": "Datos del negocio, IVA y ticket",
+               "proveedores": "Cartera de proveedores", "codigos_externos": "Biblioteca de códigos de barras externos",
+               "negocio": "Datos del negocio, IVA y ticket",
                "ventas": "Ventas (solo se importan en una base sin ventas)"}
 
 

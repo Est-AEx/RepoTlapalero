@@ -1,0 +1,36 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "tipo": "texto",
+  "mensaje": "«TRAMO» no es un código del catálogo ni un código de barras",
+  "coincidencias": [
+   {
+    "codigo": "0000",
+    "nombre": "COB-L-TRAMO TUBO-½\"",
+    "material": "0",
+    "subtipo": "00",
+    "medida": "½\"",
+    "precio": 100.0,
+    "existencia": 4
+   },
+   {
+    "codigo": "0001",
+    "nombre": "COB-L-TRAMO TUBO-¾\"",
+    "material": "0",
+    "subtipo": "00",
+    "medida": "¾\"",
+    "precio": 200.0,
+    "existencia": 10
+   },
+   {
+    "codigo": "0002",
+    "nombre": "COB-L-TRAMO TUBO-1\"",
+    "material": "0",
+    "subtipo": "00",
+    "medida": "1\"",
+    "precio": 50.5,
+    "existencia": null
+   }
+  ]
+ }
+}

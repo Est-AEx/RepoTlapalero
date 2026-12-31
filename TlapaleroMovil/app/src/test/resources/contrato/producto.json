@@ -1,0 +1,24 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "codigo": "0000",
+  "nombre": "COB-L-TRAMO TUBO-½\"",
+  "precio": 100.0,
+  "clave_mostrar": "COB-L-TRAMO TUBO-½\"",
+  "codigo_numerico": "20260000",
+  "existencia": 4,
+  "minimo": 5,
+  "estado": "bajo",
+  "controlado": true,
+  "sat": {
+   "clave_prod_serv": "40141922",
+   "descripcion": "Conductos o red de conductos de cobre",
+   "confianza": "media",
+   "origen": "sugerida",
+   "clave_unidad": "H87",
+   "unidad": "Pieza",
+   "objeto_imp": "02"
+  },
+  "codigos_externos": []
+ }
+}

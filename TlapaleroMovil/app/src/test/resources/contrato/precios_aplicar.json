@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "lote": 4,
+  "cambiados": 1,
+  "repetida": false
+ }
+}

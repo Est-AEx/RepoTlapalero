@@ -233,3 +233,39 @@ def test_menu_de_claves_sat_en_la_consola(app):
     assert "Tu ajuste" in texto and "40141901" in texto.split("Tu ajuste", 1)[1]            # y aparece en el resumen por material
     texto = sesion(app, ["23", "3", "0", "123", "", "", "0", "0"])
     assert "8 dígitos" in texto                                                             # clave inválida: avisa y no cierra
+
+
+def test_menu_de_codigos_de_fabricantes_con_alarma(app):
+    ean = "5901234123457"
+    texto = sesion(app, ["24", "3", ean, "Martillo", "Truper", "MU-16", "", "",              # agregar
+                         "3", ean, "Otro nombre", "", "", "", "",                              # el MISMO código: alarma
+                         "0", "0"])
+    assert "Guardado" in texto and "¡ALARMA!" in texto and "DUPLICADO" in texto and "\a" in texto
+    assert app.codigos_externos.obtener(ean)["descripcion"] == "Martillo"
+
+
+def test_escanear_para_el_inventario_desde_la_consola(app):
+    ean = "5901234123457"
+    app.codigos_externos.agregar(ean, "Codo", "X", codigo_interno="4044")
+    texto = sesion(app, ["24", "1", ean, ean, ean, "no es nada", "", "0", "0"])
+    assert app.inventario.existencia("4044") == 3 and "[alta nueva]" in texto and "0 → 1" not in texto.split("[alta nueva]")[0][-5:]
+    assert "no es un código del catálogo ni un código de barras" in texto
+
+
+def test_importar_base_de_fabricante_desde_la_consola(app, tmp_path):
+    csv = tmp_path / "t.csv"
+    csv.write_text("CÓDIGO DE BARRAS;DESCRIPCIÓN;MARCA\n5901234123457;Martillo;Truper\n4006381333931;Cinta;Truper\n", encoding="utf-8")
+    texto = sesion(app, ["24", "4", str(csv), "Truper 2026", "s", "", "0", "0"])
+    assert "2 nuevos" in texto and app.codigos_externos.contar()["total"] == 2
+
+
+def test_ingreso_de_pedidos_desde_consola_con_faltante(app):
+    app.inventario.registrar("0000", 0, 2)
+    app.inventario.registrar("0001", 0, 2)
+    oid = app.recepciones.crear_orden([("0000", 4), ("0001", 2)])
+    texto = sesion(app, ["17", "10",             # menú inventario → «Ingreso de pedidos»
+                         str(oid), "0000", "0000 x 3", "", "",          # llegan 4 de 0000; no llega 0001
+                         "0", "0"])
+    assert app.inventario.existencia("0000") == 4
+    assert "FALTÓ" in texto and "0001" in texto
+    assert app.recepciones.orden(oid)["etiqueta"] == "FALTÓ MATERIAL"

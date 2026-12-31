@@ -1,0 +1,39 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "id": 1,
+   "fecha": "2026-12-31 02:22:22",
+   "proveedor_id": 1,
+   "proveedor": "Truper Mayoreo",
+   "nota": "",
+   "estado": "abierta",
+   "con_faltante": 0,
+   "cerrada_en": null,
+   "renglones": [
+    {
+     "codigo": "0000",
+     "pedida": 5,
+     "recibida": 0,
+     "faltan": 5,
+     "de_mas": 0,
+     "no_pedido": false,
+     "descripcion": "COB-L-TRAMO TUBO-½\""
+    },
+    {
+     "codigo": "0001",
+     "pedida": 3,
+     "recibida": 0,
+     "faltan": 3,
+     "de_mas": 0,
+     "no_pedido": false,
+     "descripcion": "COB-L-TRAMO TUBO-¾\""
+    }
+   ],
+   "faltan_total": 8,
+   "de_mas_total": 0,
+   "etiqueta": "Abierto",
+   "lineas": 2
+  }
+ ]
+}

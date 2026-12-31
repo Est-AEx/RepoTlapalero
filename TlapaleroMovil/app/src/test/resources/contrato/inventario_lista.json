@@ -1,0 +1,21 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "codigo": "0000",
+   "descripcion": "COB-L-TRAMO TUBO-½\"",
+   "existencia": 3,
+   "minimo": 5,
+   "minimo_propio": true,
+   "nivel": "bajo"
+  },
+  {
+   "codigo": "0001",
+   "descripcion": "COB-L-TRAMO TUBO-¾\"",
+   "existencia": 8,
+   "minimo": 2,
+   "minimo_propio": true,
+   "nivel": "ok"
+  }
+ ]
+}

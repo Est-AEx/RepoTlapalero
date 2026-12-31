@@ -1,0 +1,45 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "recepcion_id": 1,
+  "orden_id": 1,
+  "lineas": [
+   {
+    "codigo": "0000",
+    "descripcion": "COB-L-TRAMO TUBO-½\"",
+    "cantidad": 7,
+    "antes": 3,
+    "despues": 10,
+    "pedida": 5,
+    "recibida": 7,
+    "faltan": 0,
+    "de_mas": 2,
+    "no_pedido": false
+   }
+  ],
+  "completa": false,
+  "faltantes": [
+   {
+    "codigo": "0001",
+    "descripcion": "COB-L-TRAMO TUBO-¾\"",
+    "faltan": 3
+   }
+  ],
+  "de_mas": [
+   {
+    "codigo": "0000",
+    "descripcion": "COB-L-TRAMO TUBO-½\"",
+    "cantidad": 7,
+    "antes": 3,
+    "despues": 10,
+    "pedida": 5,
+    "recibida": 7,
+    "faltan": 0,
+    "de_mas": 2,
+    "no_pedido": false
+   }
+  ],
+  "alertas": [],
+  "repetida": false
+ }
+}

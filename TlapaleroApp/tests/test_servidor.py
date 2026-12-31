@@ -22,7 +22,7 @@ def srv(app):
     app.usuarios.login("ana", "temporal-123")
     app.usuarios.cambiar_clave("temporal-123", CLAVE_ANA)
     app.usuarios.logout()
-    with TestClient(crear_app(app, intervalo_eventos=0.02)) as c:
+    with TestClient(crear_app(app, intervalo_eventos=0.02), client=("127.0.0.1", 50000)) as c:
         c.app_ = app
         yield c
 
@@ -84,7 +84,7 @@ def test_muchas_personas_entrando_a_la_vez(srv):
     def persona(n):
         usuario, clave = ("dueno", CLAVE) if n % 2 == 0 else ("ana", CLAVE_ANA)
         try:
-            with TestClient(srv.app) as c:
+            with TestClient(srv.app, client=("127.0.0.1", 50000)) as c:
                 d = entrar(c, usuario, clave)
                 for _ in range(5):
                     assert c.get("/yo", headers=d["h"]).json()["usuario"] == usuario
@@ -236,3 +236,124 @@ def test_los_accesos_y_usuarios_no_aparecen_en_el_aviso_de_cambios_pero_el_punte
     entrar(srv)                                                       # otro inicio de sesión: solo ruido
     r = srv.get(f"/cambios?desde={base}", headers=d["h"]).json()
     assert r["eventos"] == [] and r["hasta"] > base                   # no hay nada visible, pero ya se revisó hasta aquí
+
+
+# ------------------------------------------------------- escaneo de inventario desde el celular
+EAN13 = "5901234123457"
+
+
+def _escaneo(c, d, codigo, sid, cantidad=1):
+    return c.post("/inventario/escanear", headers=d["h"], json={"codigo": codigo, "solicitud_id": sid, "cantidad": cantidad})
+
+
+def test_escanear_exige_sesion(srv):
+    assert srv.post("/inventario/escanear", json={"codigo": "0000", "solicitud_id": "abcdefgh1"}).status_code == 401
+    assert srv.get("/codigos/resolver?texto=0000").status_code == 401
+
+
+def test_cada_escaneo_suma_uno_y_un_reintento_no_suma_dos_veces(srv):
+    app = srv.app_
+    with app.como(app.usuarios.login("dueno", CLAVE)):
+        app.codigos_externos.agregar(EAN13, "Codo 90°", "Nacobre", codigo_interno="4044")
+    d = entrar(srv, "ana", CLAVE_ANA)
+    r1 = _escaneo(srv, d, EAN13, "movil-0001").json()
+    assert r1["ok"] and r1["nuevo"] and r1["despues"] == 1 and r1["codigo"] == "4044" and not r1["repetida"]
+    r2 = _escaneo(srv, d, EAN13, "movil-0002").json()
+    assert r2["despues"] == 2
+    reintento = _escaneo(srv, d, EAN13, "movil-0002").json()              # la respuesta se perdió y el celular reintenta
+    assert reintento["repetida"] and reintento["despues"] == 2
+    assert app.inventario.existencia("4044") == 2                           # NO 3
+    with app.como(app.usuarios.login("dueno", CLAVE)):
+        assert len([f for f in app.auditoria.listar(limite=300) if f["accion"] == "inventario.escaneo"]) == 2
+        assert all(f["usuario"] == "ana" for f in app.auditoria.listar(accion="inventario.escaneo"))
+
+
+def test_escaneos_de_codigos_que_no_se_reconocen_no_cambian_nada(srv):
+    d = entrar(srv, "ana", CLAVE_ANA)
+    for i, codigo in enumerate((EAN13, "5901234123458", "no es nada")):
+        r = _escaneo(srv, d, codigo, f"movil-x{i:04d}")
+        assert r.status_code == 200 and r.json()["ok"] is False and r.json()["motivo"] in ("desconocido", "invalido")
+    assert srv.app_.inventario.mapa_existencias() == {}
+
+
+def test_escaneo_valida_la_solicitud_y_la_cantidad(srv):
+    d = entrar(srv, "ana", CLAVE_ANA)
+    assert _escaneo(srv, d, "0000", "corta").status_code == 422
+    assert _escaneo(srv, d, "0000", "con espacios raros!!").status_code == 422
+    assert _escaneo(srv, d, "0000", "movil-0009", cantidad=0).status_code == 400
+
+
+def test_una_solicitud_no_se_puede_reusar_por_otro_usuario(srv):
+    a, b = entrar(srv, "ana", CLAVE_ANA), entrar(srv)
+    assert _escaneo(srv, a, "0000", "movil-0100").status_code == 200
+    assert _escaneo(srv, b, "0000", "movil-0100").status_code == 409
+
+
+def test_veinte_celulares_escaneando_el_mismo_producto_no_pierden_cuentas(srv):
+    app = srv.app_
+    errores = []
+
+    def celular(n):
+        try:
+            with TestClient(srv.app, client=("127.0.0.1", 50000)) as c:
+                d = entrar(c, "ana", CLAVE_ANA)
+                for k in range(3):
+                    r = _escaneo(c, d, "0000", f"cel{n:02d}-lectura{k}")
+                    assert r.status_code == 200 and r.json()["ok"], r.text
+                _escaneo(c, d, "0000", f"cel{n:02d}-lectura2")                  # reintento de la última: no debe contar
+        except Exception as e:  # noqa: BLE001
+            errores.append(repr(e))
+    hilos = [threading.Thread(target=celular, args=(i,)) for i in range(20)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert not errores
+    assert app.inventario.existencia("0000") == 60                              # 20 celulares × 3 lecturas, sin perder ni duplicar
+
+
+def test_resolver_un_codigo_sin_cambiar_nada(srv):
+    app = srv.app_
+    with app.como(app.usuarios.login("dueno", CLAVE)):
+        app.codigos_externos.agregar(EAN13, "Codo", "X", codigo_interno="4044")
+    d = entrar(srv, "ana", CLAVE_ANA)
+    r = srv.get(f"/codigos/resolver?texto={EAN13}", headers=d["h"]).json()
+    assert r["reconocido"] and r["codigo"] == "4044" and r["tipo"] == "externo"
+    assert srv.get("/codigos/resolver?texto=0000", headers=d["h"]).json()["tipo"] == "interno"
+    assert srv.get("/codigos/resolver?texto=nada", headers=d["h"]).json()["reconocido"] is False
+    assert app.inventario.mapa_existencias() == {}
+
+
+# ------------------------------------------------------- pedidos e ingreso con cotejo
+def test_pedido_y_recepcion_por_la_api_con_faltante_y_reintento(srv):
+    d = entrar(srv, "ana", CLAVE_ANA)
+    h = d["h"]
+    app = srv.app_
+    with app.como(app.usuarios.login("ana", CLAVE_ANA)):
+        app.inventario.registrar("0000", 0, 2)
+        app.inventario.registrar("0001", 0, 2)
+        pid = app.proveedores.crear(nombre="Fabricante X")
+    assert any(p["id"] == pid for p in srv.get("/proveedores", headers=h).json())
+    o = srv.post("/pedidos", headers=h, json={"lineas": [{"codigo": "0000", "cantidad": 5}, {"codigo": "0001", "cantidad": 3}],
+                                               "proveedor_id": pid}).json()
+    cuerpo = {"solicitud_id": "recep-0001-abcd", "orden_id": o["id"], "lineas": [{"codigo": "0000", "cantidad": 6}]}
+    r1 = srv.post("/recepciones", headers=h, json=cuerpo).json()
+    assert r1["repetida"] is False and r1["completa"] is False and r1["faltantes"][0]["codigo"] == "0001"
+    assert r1["de_mas"][0]["de_mas"] == 1
+    r2 = srv.post("/recepciones", headers=h, json=cuerpo).json()              # reintento por mala señal: NO suma otra vez
+    assert r2["repetida"] is True and srv.app_.inventario.existencia("0000") == 6
+    rec = srv.get("/pedidos/recordatorios", headers=h).json()
+    assert rec and rec[0]["proveedor"] == "Fabricante X"
+    det = srv.get(f"/pedidos/{o['id']}", headers=h).json()
+    assert det["etiqueta"] == "FALTÓ MATERIAL" and any(x["tipo"] == "excedente" for x in det["log"])
+    srv.post("/recepciones", headers=h, json={"solicitud_id": "recep-0002-abcd", "orden_id": o["id"],
+                                              "lineas": [{"codigo": "0001", "cantidad": 3}]})
+    assert srv.get(f"/pedidos/{o['id']}", headers=h).json()["etiqueta"] == "Completo"
+
+
+def test_recepcion_sin_pedido_y_errores_de_la_api(srv):
+    h = entrar(srv, "ana", CLAVE_ANA)["h"]
+    ok = srv.post("/recepciones", headers=h, json={"solicitud_id": "libre-0001-ab", "lineas": [{"codigo": "0000", "cantidad": 4}]})
+    assert ok.status_code == 200 and srv.app_.inventario.existencia("0000") == 4
+    assert srv.post("/recepciones", headers=h, json={"solicitud_id": "libre-0002-ab", "lineas": [{"codigo": "basura!", "cantidad": 1}]}).status_code == 400
+    assert srv.post("/recepciones", headers=h, json={"solicitud_id": "x", "lineas": []}).status_code == 422
+    assert srv.get("/pedidos/9999", headers=h).status_code == 404
+    assert srv.get("/pedidos").status_code == 401

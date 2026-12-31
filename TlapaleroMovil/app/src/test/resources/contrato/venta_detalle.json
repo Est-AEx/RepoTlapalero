@@ -1,0 +1,31 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "folio": 1,
+  "fecha": "2026-12-31 02:22:22",
+  "total": 92.0,
+  "cliente": "",
+  "pago": "efectivo",
+  "nota": "",
+  "estado": "activa",
+  "items": [
+   {
+    "codigo": "0000",
+    "descripcion": "COB-L-TRAMO TUBO-½\"",
+    "cantidad": 1,
+    "precio": 100.0,
+    "subtotal": 100.0,
+    "descuento": 8.0
+   }
+  ],
+  "alertas": [],
+  "descuento": 8.0,
+  "tipo": "publico",
+  "cliente_id": null,
+  "cliente_fiscal": null,
+  "corte_id": null,
+  "exportada_en": null,
+  "advertencias": [],
+  "folio_texto": "000001"
+ }
+}

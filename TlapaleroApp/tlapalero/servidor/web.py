@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
+import json
 import secrets
 import shutil
 import threading
@@ -20,10 +22,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from ..core.usuarios import ErrorAuth, Sesion
+from ..storage.negocio_store import ahora
 
 VERSION = "0.1-servidor"
 TTL_SESION = 12 * 3600                     # una jornada; se renueva con cada uso
@@ -109,9 +113,70 @@ class LoginIn(BaseModel):
     clave: str
 
 
+class EscaneoIn(BaseModel):
+    codigo: str
+    solicitud_id: str            # llave de idempotencia: la app móvil genera una nueva por cada lectura y la repite SOLO al reintentar
+    cantidad: int = 1
+
+
+class LineaIn(BaseModel):
+    codigo: str
+    cantidad: int = 1
+
+
+class LlegadaIn(BaseModel):
+    solicitud_id: str
+    orden_id: int | None = None          # None = ingreso sin pedido
+    lineas: list[LineaIn]
+    nota: str = ""
+
+
+class OrdenIn(BaseModel):
+    lineas: list[LineaIn] | None = None  # None = convertir la lista de pedidos pendientes
+    proveedor_id: int | None = None
+    nota: str = ""
+
+
 class CambioClaveIn(BaseModel):
     actual: str
     nueva: str
+
+
+MODOS = ("local", "red-privada")
+RED_PRIVADA_POR_OMISION = "100.64.0.0/10"          # rango que usa Tailscale; con WireGuard pon el tuyo (p. ej. 10.8.0.0/24)
+
+# Lo ÚNICO que se puede ESCRIBIR desde la red privada (los GET de consulta siempre se permiten): cotizar y mover inventario.
+_REMOTO_PERMITIDO = re.compile(
+    r"^/(sesion(/clave)?|cotizaciones/(calcular|pdf)|inventario(/.*)?|recepciones|pedidos(/.*)?|codigos-externos(/.*)?)$")
+MENSAJE_SIN_VENTAS = ("Desde la red privada no se pueden hacer ventas ni cambios de precios, facturas o usuarios: "
+                      "solo cotizar y mover el inventario. Hazlo desde el local.")
+
+
+def redes_privadas(texto) -> list:
+    """«100.64.0.0/10, 10.8.0.0/24» → lista de redes. Acepta también una lista ya hecha."""
+    partes = texto if isinstance(texto, (list, tuple)) else str(texto or RED_PRIVADA_POR_OMISION).replace(";", ",").split(",")
+    return [ipaddress.ip_network(p.strip(), strict=False) for p in partes if str(p).strip()]
+
+
+def origen_de(ip: str, redes: list) -> str:
+    """'remoto' (viene por la red privada/VPN), 'local' (esta computadora o la red del negocio) o 'fuera' (internet: se rechaza)."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return "fuera"
+    if a.version == 6 and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    if any(a in r for r in redes):
+        return "remoto"
+    if a.is_loopback or a.is_private or a.is_link_local:
+        return "local"
+    return "fuera"
+
+
+def remoto_puede(metodo: str, ruta: str) -> bool:
+    if metodo in ("GET", "HEAD", "OPTIONS"):
+        return True
+    return bool(_REMOTO_PERMITIDO.match(ruta.rstrip("/") or "/"))
 
 
 def es_loopback(host: str) -> bool:
@@ -121,12 +186,16 @@ def es_loopback(host: str) -> bool:
         return host.lower() == "localhost"
 
 
-def comprobar_arranque(app, host: str, permitir_todas: bool = False) -> list[str]:
+def comprobar_arranque(app, host: str, permitir_todas: bool = False, modo: str = "local") -> list[str]:
     """Motivos por los que NO se debe abrir el servidor a la red (lista vacía = todo bien)."""
     if es_loopback(host):
         return []
     problemas = []
-    if host in ("0.0.0.0", "::") and not permitir_todas:
+    if modo not in MODOS:
+        problemas.append(f"Modo desconocido «{modo}»: usa 'local' o 'red-privada'.")
+    # En modo red-privada el servidor atiende la red del local Y la VPN a la vez, así que necesita escuchar en todas las interfaces;
+    # es seguro porque cada petición se clasifica por su origen y las de internet se rechazan (más el cortafuegos).
+    if host in ("0.0.0.0", "::") and not permitir_todas and modo != "red-privada":
         problemas.append("Escuchar en TODAS las interfaces expone el servidor a cualquier red. Usa la dirección de la red privada "
                          "(p. ej. la de Tailscale/WireGuard) o confirma con --permitir-todas-las-interfaces.")
     if not app.usuarios.requiere_login:
@@ -143,7 +212,7 @@ def _info_sesion(s: Sesion) -> dict:
 
 
 def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0.2, carpeta_respaldos: Optional[Path] = None,
-              cerrar_al_apagar: bool = False) -> FastAPI:
+              cerrar_al_apagar: bool = False, modo: str = "local", red_privada=None) -> FastAPI:
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
@@ -153,6 +222,9 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
             app.cerrar()
 
     api = FastAPI(title="Tlapalería — servidor", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None, lifespan=ciclo)
+    if modo not in MODOS:
+        raise ValueError(f"modo: {' o '.join(MODOS)}")
+    redes = redes_privadas(red_privada)
     sesiones, freno = Sesiones(app, ttl_sesion), LimiteAcceso()
     api.state.sesiones, api.state.app = sesiones, app
     conectados = {"ws": 0}
@@ -163,6 +235,25 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
         if s is None:
             raise HTTPException(401, "Sesión no válida o vencida: inicia sesión de nuevo", headers={"WWW-Authenticate": "Bearer"})
         return s, token
+
+    def origen(req: Request) -> str:
+        return origen_de(req.client.host if req.client else "?", redes)
+
+    @api.middleware("http")
+    async def control_de_origen(req: Request, siguiente):
+        o = origen(req)
+        if o == "fuera":
+            return JSONResponse({"detail": "Este servidor solo atiende la red del negocio y su red privada."}, status_code=403)
+        if o == "remoto":
+            if modo == "local":
+                return JSONResponse({"detail": "Este servidor está en modo local: solo atiende la red del negocio."}, status_code=403)
+            if not remoto_puede(req.method, req.url.path):
+                return JSONResponse({"detail": MENSAJE_SIN_VENTAS}, status_code=403)
+        return await siguiente(req)
+
+    def info_origen(req: Request) -> dict:
+        o = origen(req)
+        return {"origen": o, "modo": modo, "puede_vender": o != "remoto"}
 
     def ip_de(req: Request) -> str:
         return req.client.host if req.client else "?"
@@ -185,7 +276,8 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
             freno.fallo(ip)
             raise HTTPException(401, str(e))
         freno.exito(ip)
-        return {"token": sesiones.crear(s), **_info_sesion(s), "ultimo_cambio": app.auditoria.ultimo_id(), "vigencia_s": sesiones.ttl}
+        return {"token": sesiones.crear(s), **_info_sesion(s), "ultimo_cambio": app.auditoria.ultimo_id(), "vigencia_s": sesiones.ttl,
+                **info_origen(req)}
 
     @api.delete("/sesion")
     def cerrar_sesion(ctx=Depends(sesion_actual)):
@@ -196,18 +288,112 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
         return {"ok": True}
 
     @api.get("/yo")
-    def yo(ctx=Depends(sesion_actual)):
-        return {**_info_sesion(ctx[0]), "ultimo_cambio": app.auditoria.ultimo_id()}
+    def yo(req: Request, ctx=Depends(sesion_actual)):
+        return {**_info_sesion(ctx[0]), "ultimo_cambio": app.auditoria.ultimo_id(), **info_origen(req)}
 
     @api.post("/sesion/clave")
-    def cambiar_clave(datos: CambioClaveIn, ctx=Depends(sesion_actual)):
+    def cambiar_clave(datos: CambioClaveIn, req: Request, ctx=Depends(sesion_actual)):
         s, _ = ctx
         try:
             with app.como(s):
                 app.usuarios.cambiar_clave(datos.actual, datos.nueva)
         except ErrorAuth as e:
             raise HTTPException(400, str(e))
-        return {"ok": True, **_info_sesion(s)}
+        return {"ok": True, **_info_sesion(s), **info_origen(req)}
+
+    # ------------------------------------------------------------ escaneo de inventario
+    @api.get("/codigos/resolver")
+    def resolver(texto: str, ctx=Depends(sesion_actual)):
+        """¿Qué producto es este código? No cambia nada (la app móvil lo usa para mostrar el producto antes de sumar)."""
+        r = app.codigos_externos.resolver(texto)
+        return {"tipo": r.tipo, "reconocido": r.reconocido, "codigo": r.codigo_interno, "descripcion": r.descripcion,
+                "marca": r.marca, "gtin": r.gtin, "mensaje": r.mensaje}
+
+    @api.post("/inventario/escanear")
+    def escanear(datos: EscaneoIn, ctx=Depends(sesion_actual)):
+        """Cada escaneo suma +1 (o ``cantidad``) al inventario. Repetir la MISMA ``solicitud_id`` devuelve la respuesta
+        anterior (``repetida: true``) sin volver a sumar: sirve cuando se pierde la respuesta por mala señal."""
+        s, _ = ctx
+        sid = datos.solicitud_id.strip()
+        if not (8 <= len(sid) <= 64 and sid.replace("-", "").replace("_", "").isalnum()):
+            raise HTTPException(422, "solicitud_id: de 8 a 64 caracteres (letras, números, guiones)")
+        try:
+            with app.como(s), app.negocio.transaccion():          # la suma y el registro de la solicitud se guardan juntos
+                previo = app.negocio.uno("SELECT usuario_id, respuesta FROM solicitudes WHERE id=?", (sid,))
+                if previo is not None:
+                    if previo["usuario_id"] != s.usuario_id:
+                        raise HTTPException(409, "Esa solicitud_id ya fue usada por otro usuario")
+                    return {**json.loads(previo["respuesta"]), "repetida": True}
+                res = app.inventario.escanear(datos.codigo, datos.cantidad)
+                app.negocio.ejecutar("INSERT INTO solicitudes(id, usuario_id, creada, respuesta) VALUES(?,?,?,?)",
+                                     (sid, s.usuario_id, ahora(), json.dumps(res)))
+                app.negocio.ejecutar("DELETE FROM solicitudes WHERE creada < datetime('now', 'localtime', '-7 days')")
+                return {**res, "repetida": False}
+        except ErrorAuth as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    # ------------------------------------------------- pedidos a proveedores e ingreso con cotejo
+    @api.get("/proveedores")
+    def proveedores(ctx=Depends(sesion_actual)):
+        return [{"id": p["id"], "nombre": p["nombre"]} for p in app.proveedores.listar()]
+
+    @api.get("/pedidos")
+    def pedidos_realizados(estado: str | None = None, pendientes: bool = False, ctx=Depends(sesion_actual)):
+        return app.recepciones.ordenes(estado, solo_pendientes=pendientes)
+
+    @api.get("/pedidos/recordatorios")
+    def recordatorios(ctx=Depends(sesion_actual)):
+        return app.recepciones.recordatorios()
+
+    @api.get("/pedidos/{oid}")
+    def pedido(oid: int, ctx=Depends(sesion_actual)):
+        try:
+            return {**app.recepciones.orden(oid), "log": app.recepciones.log(oid)}
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @api.post("/pedidos")
+    def crear_pedido(datos: OrdenIn, ctx=Depends(sesion_actual)):
+        s, _ = ctx
+        try:
+            with app.como(s):
+                if datos.lineas is None:
+                    oid = app.recepciones.orden_desde_lista(datos.proveedor_id, nota=datos.nota)
+                else:
+                    oid = app.recepciones.crear_orden([(x.codigo, x.cantidad) for x in datos.lineas], datos.proveedor_id, datos.nota)
+            return app.recepciones.orden(oid)
+        except ErrorAuth as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @api.post("/recepciones")
+    def recepcion(datos: LlegadaIn, ctx=Depends(sesion_actual)):
+        """Registra una llegada completa (todos los renglones o ninguno). ``solicitud_id`` evita sumar dos veces si se reintenta."""
+        s, _ = ctx
+        sid = datos.solicitud_id.strip()
+        if not (8 <= len(sid) <= 64 and sid.replace("-", "").replace("_", "").isalnum()):
+            raise HTTPException(422, "solicitud_id: de 8 a 64 caracteres (letras, números, guiones)")
+        try:
+            with app.como(s), app.negocio.transaccion():
+                previo = app.negocio.uno("SELECT usuario_id, respuesta FROM solicitudes WHERE id=?", (sid,))
+                if previo is not None:
+                    if previo["usuario_id"] != s.usuario_id:
+                        raise HTTPException(409, "Esa solicitud_id ya fue usada por otro usuario")
+                    return {**json.loads(previo["respuesta"]), "repetida": True}
+                res = app.recepciones.registrar_llegada([(x.codigo, x.cantidad) for x in datos.lineas], datos.orden_id, datos.nota)
+                app.negocio.ejecutar("INSERT INTO solicitudes(id, usuario_id, creada, respuesta) VALUES(?,?,?,?)",
+                                     (sid, s.usuario_id, ahora(), json.dumps(res)))
+                return {**res, "repetida": False}
+        except ErrorAuth as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    from .rutas_negocio import registrar as _registrar_negocio
+    _registrar_negocio(api, app, sesion_actual)
 
     # ----------------------------------------------------------------- cambios
     @api.get("/cambios")
@@ -239,6 +425,10 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
     @api.websocket("/eventos")
     async def eventos(ws: WebSocket):
         """Primer mensaje del cliente: {"token": "...", "desde": N}. Luego el servidor empuja cada cambio nuevo."""
+        o = origen_de(ws.client.host if ws.client else "?", redes)
+        if o == "fuera" or (o == "remoto" and modo == "local"):
+            await ws.close(code=4403)
+            return
         await ws.accept()
         token = None
         try:

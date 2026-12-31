@@ -1,0 +1,12 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "tipo": "interno",
+  "reconocido": true,
+  "codigo": "0001",
+  "descripcion": "COB-L-TRAMO TUBO-¾\"",
+  "marca": "",
+  "gtin": "",
+  "mensaje": ""
+ }
+}

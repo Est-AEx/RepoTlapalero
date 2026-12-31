@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "integra": true,
+  "primer_registro_alterado": null,
+  "registros": 21
+ }
+}

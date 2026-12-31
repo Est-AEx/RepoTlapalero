@@ -40,6 +40,47 @@ CREATE TABLE IF NOT EXISTS pedidos (
     estado      TEXT NOT NULL DEFAULT 'pendiente',   -- 'pendiente' | 'pedido'
     fecha       TEXT NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ordenes_compra (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha         TEXT NOT NULL,
+    proveedor_id  INTEGER,
+    proveedor     TEXT NOT NULL DEFAULT '',          -- nombre al momento de pedir
+    nota          TEXT NOT NULL DEFAULT '',
+    estado        TEXT NOT NULL DEFAULT 'abierta',   -- 'abierta' | 'completa' | 'cerrada' | 'cancelada'
+    con_faltante  INTEGER NOT NULL DEFAULT 0,        -- llegó algo pero falta material: recordar al proveedor
+    cerrada_en    TEXT
+);
+CREATE TABLE IF NOT EXISTS orden_items (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    orden_id  INTEGER NOT NULL REFERENCES ordenes_compra(id),
+    codigo    TEXT NOT NULL,
+    pedida    INTEGER NOT NULL,                      -- 0 = llegó sin estar en el pedido
+    recibida  INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(orden_id, codigo)
+);
+CREATE TABLE IF NOT EXISTS recepciones (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha     TEXT NOT NULL,
+    usuario   TEXT NOT NULL DEFAULT '',
+    orden_id  INTEGER,                               -- NULL = ingreso sin pedido
+    nota      TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS recepcion_items (
+    recepcion_id  INTEGER NOT NULL REFERENCES recepciones(id),
+    codigo        TEXT NOT NULL,
+    cantidad      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orden_log (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha         TEXT NOT NULL,
+    orden_id      INTEGER,
+    recepcion_id  INTEGER,
+    codigo        TEXT NOT NULL DEFAULT '',
+    tipo          TEXT NOT NULL,   -- recibido | excedente | no_pedido | faltante | sin_pedido | pedido | cerrada | cancelada
+    cantidad      INTEGER NOT NULL DEFAULT 0,
+    detalle       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_log_orden ON orden_log(orden_id);
 CREATE TABLE IF NOT EXISTS ventas (
     folio       INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha       TEXT NOT NULL,
@@ -134,6 +175,24 @@ CREATE TABLE IF NOT EXISTS sat_claves (       -- ajustes del usuario a las clave
     unidad   TEXT NOT NULL DEFAULT '',       -- ClaveUnidad opcional (si vacío, se calcula)
     PRIMARY KEY (alcance, ref)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS codigos_externos (   -- biblioteca de códigos de barras de fabricantes (Truper, etc.)
+    gtin           TEXT PRIMARY KEY,         -- forma canónica de 14 dígitos (EAN-8/UPC-A/EAN-13/GTIN-14 rellenados con ceros)
+    codigo         TEXT NOT NULL,            -- como se imprime (8, 12, 13 o 14 dígitos)
+    descripcion    TEXT NOT NULL,
+    marca          TEXT NOT NULL DEFAULT '',
+    referencia     TEXT NOT NULL DEFAULT '', -- modelo / clave del fabricante
+    codigo_interno TEXT NOT NULL DEFAULT '', -- producto del catálogo al que equivale ('' = sin vincular)
+    fuente         TEXT NOT NULL DEFAULT '',
+    creado         TEXT NOT NULL,
+    actualizado    TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_ext_interno ON codigos_externos(codigo_interno);
+CREATE TABLE IF NOT EXISTS solicitudes (       -- llaves de idempotencia: repetir una petición no repite el efecto
+    id         TEXT PRIMARY KEY,
+    usuario_id INTEGER,
+    creada     TEXT NOT NULL,
+    respuesta  TEXT NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cortes (          -- cortes de «público general» ya exportados para facturar
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha       TEXT NOT NULL,
@@ -145,7 +204,7 @@ CREATE TABLE IF NOT EXISTS cortes (          -- cortes de «público general» y
 );
 """
 
-VERSION_ESQUEMA = 4
+VERSION_ESQUEMA = 6
 
 
 def ahora() -> str:
@@ -189,6 +248,10 @@ class NegocioStore:
                 if col not in {f["name"] for f in self.consultar(f"PRAGMA table_info({tabla})")}:
                     self.ejecutar(f"ALTER TABLE {tabla} ADD COLUMN {col} {ddl}")
             self.set_meta("esquema", "4")
+        if version < 5:                      # códigos externos y solicitudes: las tablas las crea _ESQUEMA
+            self.set_meta("esquema", "5")
+        if version < 6:                      # pedidos realizados e ingreso con cotejo: las tablas las crea _ESQUEMA
+            self.set_meta("esquema", "6")
 
     def cerrar(self) -> None:
         with self._lock:

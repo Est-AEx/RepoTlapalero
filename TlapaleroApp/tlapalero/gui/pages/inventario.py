@@ -7,10 +7,12 @@ from PySide6.QtWidgets import (QCheckBox, QCompleter, QDialog, QDialogButtonBox,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton, QSpinBox, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, fila_seleccionada, pintar, seguro, tabla
+from ..escaneo import mostrar_mensaje, pitar
 from .alertas import mostrar_alertas
+from .codigos import DialogoCodigo
+from .pedidos import TabIngresoPedidos, TabPedidosRealizados
 
-COLORES = {"agotado": QColor("#f8d7da"), "bajo": QColor("#fff3cd")}
 
 
 class DialogoAlta(QDialog):
@@ -81,6 +83,10 @@ class PaginaInventario(QWidget):
         self.pestanas.addTab(self._tab_existencias(), "Existencias")
         self.tab_pedidos = self._tab_pedidos()
         self.pestanas.addTab(self.tab_pedidos, "Lista de pedidos")
+        self.tab_realizados = TabPedidosRealizados(app, self.refrescar)
+        self.pestanas.addTab(self.tab_realizados, "Pedidos realizados")
+        self.tab_ingreso = TabIngresoPedidos(app, self.refrescar)
+        self.pestanas.addTab(self.tab_ingreso, "Ingreso de pedidos")
         self.pestanas.currentChanged.connect(lambda _i: self.refrescar())
         self.refrescar()
 
@@ -88,6 +94,16 @@ class PaginaInventario(QWidget):
     def _tab_existencias(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
+        esc = QHBoxLayout()
+        self.ed_escaneo = QLineEdit()
+        self.ed_escaneo.setPlaceholderText("Escanea un producto: cada lectura suma +1 al inventario…")
+        self.ed_escaneo.returnPressed.connect(self.escanear)
+        esc.addWidget(QLabel("<b>Escanear (+1):</b>"))
+        esc.addWidget(self.ed_escaneo, 1)
+        v.addLayout(esc)
+        self.lbl_escaneo = QLabel()
+        self.lbl_escaneo.setWordWrap(True)
+        v.addWidget(self.lbl_escaneo)
         f = QHBoxLayout()
         self.ed_buscar = QLineEdit()
         self.ed_buscar.setPlaceholderText("Filtrar por código (prefijo)…")
@@ -129,14 +145,45 @@ class PaginaInventario(QWidget):
             celdas = [celda(f["codigo"], dato=f["codigo"]), celda(f["descripcion"]), celda(f["existencia"], DERECHA),
                       celda(f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", DERECHA), celda(etiqueta[f["nivel"]])]
             for j, c in enumerate(celdas):
-                if f["nivel"] in COLORES:
-                    c.setBackground(COLORES[f["nivel"]])
+                if f["nivel"] in ("agotado", "bajo"):
+                    pintar(c, f["nivel"])
                 self.t.setItem(i, j, c)
         self.lbl_global.setText(f"Mínimo global: <b>{self.inv.minimo_global}</b>")
 
     def _codigo_seleccionado(self) -> str | None:
         fila = fila_seleccionada(self.t)
         return self.t.item(fila, 0).data(Qt.UserRole) if fila is not None else None
+
+    @seguro
+    def escanear(self) -> None:
+        texto = self.ed_escaneo.text().strip()
+        if not texto:
+            return
+        r = self.inv.escanear(texto)
+        self.ed_escaneo.clear()
+        if r["ok"]:
+            mostrar_mensaje(self.lbl_escaneo, "ok", f"✓ +{r['cantidad']}  {r['descripcion']} ({r['codigo']}):  {r['antes'] or 0} → {r['despues']}"
+                            + ("   [producto dado de alta en el inventario]" if r["nuevo"] else ""))
+            return self.refrescar()
+        pitar()
+        mostrar_mensaje(self.lbl_escaneo, "aviso" if r["motivo"] == "sin_vincular" else "error", "✗ " + (r["mensaje"] or r["motivo"]))
+        if r["motivo"] == "sin_vincular" and confirmar(self, f"«{r['descripcion']}» está en la biblioteca pero sin vincular. ¿Vincularlo ahora a un producto del catálogo?"):
+            interno, ok = QInputDialog.getText(self, "Vincular", "Código del catálogo al que equivale (4 caracteres):")
+            if ok and interno.strip():
+                self.app.codigos_externos.vincular(texto, interno.strip().split()[0])
+                self.ed_escaneo.setText(texto)
+                self.escanear()
+        elif r["motivo"] == "desconocido" and r["gtin"] and confirmar(self, "Ese código no está en la biblioteca. ¿Agregarlo ahora?"):
+            d = DialogoCodigo(self, self.app, texto)
+            if d.exec() == QDialog.Accepted:
+                from ..escaneo import alarma_duplicado
+                from ...core.codigos_externos import AlarmaCodigoDuplicado
+                try:
+                    self.app.codigos_externos.agregar(**d.datos(), fuente="inventario")
+                except AlarmaCodigoDuplicado as e:
+                    return alarma_duplicado(self, e)
+                self.ed_escaneo.setText(texto)
+                self.escanear()
 
     @seguro
     def alta(self) -> None:
@@ -220,14 +267,14 @@ class PaginaInventario(QWidget):
         self._cargando = True
         self.tp.setRowCount(len(filas))
         for i, p in enumerate(filas):
-            color = COLORES["agotado"] if p["motivo"] == "agotado" else COLORES["bajo"]
+            rol = "agotado" if p["motivo"] == "agotado" else "bajo"
             celdas = [celda(p["codigo"], dato=p["codigo"]), celda(p["descripcion"]), celda(p["existencia"], DERECHA),
                       celda(p["minimo"], DERECHA), celda(p["cantidad"], DERECHA, editable=True),
                       celda("AGOTADO" if p["motivo"] == "agotado" else "por agotarse"),
                       celda("YA PEDIDO" if p["estado"] == "pedido" else "pendiente")]
             for j, c in enumerate(celdas):
                 if p["estado"] != "pedido":
-                    c.setBackground(color)
+                    pintar(c, rol)
                 self.tp.setItem(i, j, c)
         self._cargando = False
         pend = sum(1 for p in filas if p["estado"] == "pendiente")
@@ -291,3 +338,6 @@ class PaginaInventario(QWidget):
     def refrescar(self) -> None:
         self._pintar_existencias()
         self._pintar_pedidos()
+        if hasattr(self, "tab_ingreso"):
+            self.tab_realizados.refrescar()
+            self.tab_ingreso.refrescar()

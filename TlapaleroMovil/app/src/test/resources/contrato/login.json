@@ -1,0 +1,15 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "token": "aVKYbJGZzbsVUwT6TCAYL6z9qTAuz5J16cnodm_rH6E",
+  "usuario": "dueno",
+  "rol": "root",
+  "debe_cambiar_clave": false,
+  "clave_provisional": false,
+  "ultimo_cambio": 4,
+  "vigencia_s": 43200,
+  "origen": "local",
+  "modo": "local",
+  "puede_vender": true
+ }
+}

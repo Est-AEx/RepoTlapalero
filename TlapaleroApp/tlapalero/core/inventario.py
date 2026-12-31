@@ -96,6 +96,10 @@ class ServicioInventario:
     def controlado(self, codigo: str) -> bool:
         return self.db.uno("SELECT 1 FROM inventario WHERE codigo=?", (codigo.upper(),)) is not None
 
+    def mapa_existencias(self) -> dict[str, int]:
+        """{código: existencia} de todos los productos controlados, en una sola consulta (para las columnas «En existencia»)."""
+        return {f["codigo"]: f["existencia"] for f in self.db.consultar("SELECT codigo, existencia FROM inventario")}
+
     def existencia(self, codigo: str) -> Optional[int]:
         fila = self.db.uno("SELECT existencia FROM inventario WHERE codigo=?", (codigo.upper(),))
         return fila["existencia"] if fila else None
@@ -200,6 +204,30 @@ class ServicioInventario:
         self.db.ejecutar(
             "INSERT INTO movimientos(fecha, codigo, delta, resultante, motivo, referencia) VALUES(?,?,?,?,?,?)",
             (ahora(), codigo, delta, resultante, motivo, referencia))
+
+    def escanear(self, texto, cantidad: int = 1, alta_automatica: bool = True) -> dict:
+        """Un escaneo = +``cantidad`` (por defecto 1) al inventario. Entiende códigos internos y códigos externos vinculados.
+
+        Si el producto aún no se controla se da de alta con esa cantidad (``alta_automatica``). Si el código no se reconoce
+        o no está vinculado a un producto del catálogo NO se cambia nada y el resultado dice por qué (``motivo``).
+        Devuelve un diccionario sencillo (sirve igual para la pantalla, la consola y la app móvil)."""
+        cantidad = _entero(cantidad, "La cantidad", 1)
+        r = self.app.codigos_externos.resolver(texto)
+        base = {"ok": False, "tipo": r.tipo, "texto": r.texto, "gtin": r.gtin, "descripcion": r.descripcion, "mensaje": r.mensaje,
+                "codigo": r.codigo_interno, "marca": r.marca}
+        if not r.reconocido:
+            return {**base, "motivo": "sin_vincular" if r.tipo == "externo_sin_vincular" else r.tipo}
+        codigo = r.codigo_interno
+        with self.db.transaccion():
+            antes = self.existencia(codigo)
+            if antes is None:
+                if not alta_automatica:
+                    return {**base, "motivo": "sin_control"}
+                alerta = self.registrar(codigo, cantidad, None, "alta por escaneo")
+            else:
+                alerta = self._aplicar(codigo, cantidad, "escaneo", str(texto).strip())
+        return {**base, "ok": True, "motivo": "", "antes": antes, "despues": self.existencia(codigo), "nuevo": antes is None,
+                "cantidad": cantidad, "alerta": alerta.texto if alerta else None}
 
     def quitar(self, codigo: str) -> None:
         """Deja de controlar el producto (borra su existencia, no su historial)."""

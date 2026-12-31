@@ -1,0 +1,13 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "usuario": "dueno",
+  "rol": "root",
+  "debe_cambiar_clave": false,
+  "clave_provisional": false,
+  "ultimo_cambio": 5,
+  "origen": "local",
+  "modo": "local",
+  "puede_vender": true
+ }
+}

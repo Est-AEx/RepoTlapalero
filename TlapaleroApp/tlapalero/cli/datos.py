@@ -233,6 +233,108 @@ class MenuDatos:
         self.io.decir("  Formas de pago: " + ", ".join(f"{k} {v}" for k, v in sat.FORMAS_PAGO_SAT.items() if k in ("01", "03", "04", "28", "99")))
         self.io.pausa()
 
+    # ============================================================== códigos de barras de fabricantes
+    def _alarma(self, texto: str) -> None:
+        self.io.decir("\a\n  " + "!" * 62)
+        self.io.decir(f"  ¡ALARMA!  {texto}")
+        self.io.decir("  " + "!" * 62)
+
+    def menu_codigos(self) -> None:
+        self.io.menu("CÓDIGOS DE BARRAS DE FABRICANTES", [
+            ("Escanear para el inventario (cada lectura suma +1)", lambda: self._seguro(self.cod_escanear_inventario)),
+            ("Probar un código (¿se reconoce?)", lambda: self._seguro(self.cod_probar)),
+            ("Agregar un código", lambda: self._seguro(self.cod_agregar)),
+            ("Importar una base de datos (CSV / Excel)", lambda: self._seguro(self.cod_importar)),
+            ("Vincular un código a un producto del catálogo", lambda: self._seguro(self.cod_vincular)),
+            ("Ver / buscar", lambda: self._seguro(self.cod_ver)),
+            ("Eliminar un código", lambda: self._seguro(self.cod_eliminar)),
+            ("Exportar la biblioteca", lambda: self._seguro(self.cod_exportar)),
+        ])
+
+    def cod_escanear_inventario(self) -> None:
+        self.io.decir("  Escanea los productos (Enter vacío para terminar). Cada lectura suma +1.")
+        while True:
+            t = self.io.preguntar("Código")
+            if not t:
+                return
+            r = self.app.inventario.escanear(t)
+            if r["ok"]:
+                self.io.decir(f"   ✓ +{r['cantidad']}  {r['descripcion']} ({r['codigo']}): {r['antes'] or 0} → {r['despues']}"
+                              + ("  [alta nueva]" if r["nuevo"] else ""))
+            else:
+                self.io.decir("\a   ✗ " + (r["mensaje"] or r["motivo"]) + ("  (vincúlalo con la opción 5)" if r["motivo"] == "sin_vincular" else ""))
+
+    def cod_probar(self) -> None:
+        r = self.app.codigos_externos.resolver(self.io.preguntar("Código", obligatorio=True))
+        if r.reconocido:
+            self.io.decir(f"  ✓ {r.tipo}: {r.descripcion}  →  {r.codigo_interno}")
+        else:
+            self.io.decir(f"  ✗ {r.tipo}: {r.mensaje}" + (f"  («{r.descripcion}»)" if r.descripcion else ""))
+        self.io.pausa()
+
+    def cod_agregar(self) -> None:
+        from ..core.codigos_externos import AlarmaCodigoDuplicado
+        codigo = self.io.preguntar("Código de barras", obligatorio=True)
+        datos = dict(descripcion=self.io.preguntar("Descripción", obligatorio=True), marca=self.io.preguntar("Marca"),
+                     referencia=self.io.preguntar("Modelo / clave del fabricante"),
+                     codigo_interno=self.io.preguntar("Equivale al producto del catálogo (Enter = sin vincular)"))
+        try:
+            gtin = self.app.codigos_externos.agregar(codigo, fuente="consola", **datos)
+        except AlarmaCodigoDuplicado as e:
+            self._alarma(str(e))
+            return self.io.pausa()
+        self.io.decir(f"  ✓ Guardado ({gtin}).")
+        self.io.pausa()
+
+    def cod_importar(self) -> None:
+        from ..core.codigos_externos import ErrorCodigoExterno
+        ruta = self.io.preguntar("Ruta del archivo (.csv, .xlsx o .json)", obligatorio=True)
+        fuente = self.io.preguntar("¿De dónde es esta base? (ej. Truper 2026)", Path(ruta).stem)
+        ce, mapeo = self.app.codigos_externos, None
+        try:
+            r = ce.importar(ruta, fuente, simular=True)
+        except ErrorCodigoExterno as e:
+            self.io.decir(f"  {e}")
+            mapeo = {"codigo": self.io.preguntar("Nombre de la columna del código de barras", obligatorio=True),
+                     "descripcion": self.io.preguntar("Nombre de la columna de la descripción", obligatorio=True)}
+            r = ce.importar(ruta, fuente, mapeo=mapeo, simular=True)
+        self.io.decir(f"  {r.texto}")
+        for n, m in r.invalidos[:8]:
+            self.io.decir(f"    fila {n}: {m}")
+        if r.alarma:
+            self._alarma(f"{len(r.conflictos)} código(s) en conflicto: NO se guardarán")
+            for c in r.conflictos[:10]:
+                self.io.decir(f"    {c['codigo']}: {c['motivo']}")
+        if r.nuevos and self.io.confirmar("¿Guardar los códigos nuevos?", True):
+            self.io.decir(f"  ✓ {ce.importar(ruta, fuente, mapeo=mapeo).texto}")
+        self.io.pausa()
+
+    def cod_vincular(self) -> None:
+        self.app.codigos_externos.vincular(self.io.preguntar("Código de barras", obligatorio=True),
+                                           self.io.preguntar("Código del catálogo (4 caracteres)", obligatorio=True))
+        self.io.decir("  ✓ Vinculado.")
+        self.io.pausa()
+
+    def cod_ver(self) -> None:
+        filas = self.app.codigos_externos.buscar(self.io.preguntar("Buscar (Enter = todos)"), limite=60)
+        self.m._tabla([[f["codigo"], f["marca"][:12], f["descripcion"][:34], f["codigo_interno"] or "(sin vincular)"] for f in filas],
+                      ["Código", "Marca", "Descripción", "Equivale a"])
+        c = self.app.codigos_externos.contar()
+        self.io.decir(f"\n  {c['total']} códigos: {c['vinculados']} vinculados, {c['sin_vincular']} sin vincular")
+        self.io.pausa()
+
+    def cod_eliminar(self) -> None:
+        codigo = self.io.preguntar("Código de barras a eliminar", obligatorio=True)
+        if self.io.confirmar(f"¿Eliminar {codigo}?", False):
+            self.app.codigos_externos.eliminar(codigo)
+            self.io.decir("  ✓ Eliminado.")
+        self.io.pausa()
+
+    def cod_exportar(self) -> None:
+        ruta = self.io.preguntar("Archivo de salida (.csv, .xlsx, .json)", str(self.app.rutas.salidas / "codigos_externos.xlsx"))
+        self.io.decir(f"  ✓ {self.app.codigos_externos.exportar(ruta)} códigos en {ruta}")
+        self.io.pausa()
+
     # ============================================================== intercambio
     def menu_intercambio(self) -> None:
         self.io.menu("EXPORTAR / IMPORTAR TODO (paquete .zip)", [

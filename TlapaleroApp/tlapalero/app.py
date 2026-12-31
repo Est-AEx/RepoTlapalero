@@ -82,6 +82,12 @@ class Aplicacion:
         from .core.intercambio import Intercambio
         self.intercambio = Intercambio(self)
         self.proveedores = CarteraProveedores(self)
+        from .core.recepciones import ServicioRecepciones
+        self.recepciones = ServicioRecepciones(self)
+        from .core.codigos_externos import CodigosExternos
+        from .core.preferencias import Preferencias
+        self.codigos_externos = CodigosExternos(self)
+        self.prefs = Preferencias(self.rutas.datos / "preferencias.json")      # apariencia de ESTA computadora
         from .core.auditoria import Auditoria, instrumentar
         from .core.usuarios import ServicioUsuarios
         self.sesion = None                    # Sesion del usuario actual (None = sin iniciar / modo sin usuarios)
@@ -105,6 +111,11 @@ class Aplicacion:
         self.config_store.guardar(self.config)
         self.precios.cerrar()
         self.negocio.cerrar()
+
+    @property
+    def nombre_programa(self) -> str:
+        """Nombre que se muestra en ventanas y consola (editable en Configuración; por defecto «TlapOS»)."""
+        return self.negocio.get_meta("nombre_programa", "TlapOS")
 
     # ----------------------------------------------------------------- sesión
     @property

@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from ...core.usuarios import ErrorAuth, a_local
-from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, pintar, seguro, tabla
+from .. import apariencia
 
 
 def _clave(placeholder: str = "") -> QLineEdit:
@@ -30,7 +31,7 @@ class _DialogoConError(QDialog):
         self.form = QFormLayout()
         self.v.addLayout(self.form)
         self.error = QLabel()
-        self.error.setStyleSheet("color:#b00020;")
+        self.error.setObjectName("error")
         self.error.setWordWrap(True)
         self.v.addWidget(self.error)
         self.bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -71,7 +72,7 @@ class DialogoCambiarClave(_DialogoConError):
 
 class DialogoLogin(_DialogoConError):
     def __init__(self, parent, app):
-        super().__init__(parent, "Iniciar sesión — Tlapalería")
+        super().__init__(parent, f"Iniciar sesión — {app.nombre_programa}")
         self.app = app
         self.resize(360, 190)
         self.usuario = QLineEdit()
@@ -173,7 +174,7 @@ class PaginaUsuarios(QWidget):
         self.lbl.setText("<b>Modo sin usuarios:</b> cualquiera que abra el programa puede hacer todo y los cambios se registran como "
                          "«(sin sesión)». Crea el usuario root para activar el control de acceso." if abierto else
                          f"Sesión de <b>{s.usuario}</b> ({'root' if root else 'usuario'})."
-                         + ("<br><b style='color:#b26a00'>⚠ Tu contraseña es provisional y muy fácil de adivinar: cámbiala con "
+                         + (f"<br><b style='color:{apariencia.tema_actual().texto_aviso}'>⚠ Tu contraseña es provisional y muy fácil de adivinar: cámbiala con "
                             "«Cambiar mi contraseña…».</b>" if s.clave_provisional else ""))
         for clave in ("nuevo", "restablecer", "alternar"):
             self.botones[clave].setVisible(root)
@@ -188,7 +189,7 @@ class PaginaUsuarios(QWidget):
                       celda(a_local(f["ultimo_acceso"] or "")), celda("sí" if f["debe_cambiar_clave"] else "")]
             for j, c in enumerate(celdas):
                 if not f["activo"]:
-                    c.setForeground(QColor("#999999"))
+                    pintar(c, "tenue")
                 self.t.setItem(i, j, c)
 
     def _avisar_ventana(self) -> None:
@@ -335,7 +336,7 @@ class PaginaAuditoria(QWidget):
                       celda(f["entidad_id"]), celda(f["detalle"])]
             for c in celdas:
                 if alerta:
-                    c.setBackground(QColor("#fff3cd"))
+                    pintar(c, "aviso")
             for j, c in enumerate(celdas):
                 self.t.setItem(i, j, c)
         self.lbl.setText(f"{len(self.filas)} registro(s) (máximo 500; lo más reciente primero). "

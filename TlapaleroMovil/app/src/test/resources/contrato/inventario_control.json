@@ -1,0 +1,16 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "existencia": 4,
+  "minimo": 5,
+  "alerta": {
+   "codigo": "0000",
+   "descripcion": "COB-L-TRAMO TUBO-½\"",
+   "existencia": 4,
+   "minimo": 5,
+   "nivel": "bajo",
+   "cantidad_sugerida": 6,
+   "texto": "0000 COB-L-TRAMO TUBO-½\": por agotarse (4 de mínimo 5)"
+  }
+ }
+}

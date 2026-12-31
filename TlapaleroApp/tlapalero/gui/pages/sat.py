@@ -6,9 +6,8 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QInputDialog, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 from ...core import sat
-from ..util import avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+from ..util import avisar, celda, confirmar, fila_seleccionada, pintar, seguro, tabla
 
-COLOR = {"alta": None, "media": QColor("#fff8e1"), "baja": QColor("#fde0dc")}
 
 
 class PaginaSAT(QWidget):
@@ -53,8 +52,8 @@ class PaginaSAT(QWidget):
                       celda(f["clave_accesorio"] + f" ({f['confianza_accesorio']})"), celda(f["confianza"]),
                       celda(f["ajuste_usuario"])]
             for j, c in enumerate(celdas):
-                if COLOR.get(f["confianza"]):
-                    c.setBackground(COLOR[f["confianza"]])
+                if f["confianza"] in ("media", "baja"):
+                    pintar(c, f["confianza"])
                 self.t.setItem(i, j, c)
         cob = self.app.sat.cobertura()
         self.lbl.setText("Productos por confianza de su clave: " + " · ".join(f"<b>{k}</b>: {n}" for k, n in sorted(cob.items()))

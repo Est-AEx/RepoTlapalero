@@ -1,0 +1,12 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "clave_prod_serv": "40141922",
+  "descripcion": "Conductos o red de conductos de cobre",
+  "confianza": "media",
+  "origen": "sugerida",
+  "clave_unidad": "H87",
+  "unidad": "Pieza",
+  "objeto_imp": "02"
+ }
+}

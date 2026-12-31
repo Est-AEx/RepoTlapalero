@@ -43,7 +43,10 @@ class MenuNegocio:
             ("Definir el mínimo global", self.minimo_global),
             ("Lista de pedidos (agotados y por agotarse)", self.ver_pedidos),
             ("Editar un pedido (cantidad / marcar como pedido / quitar)", self.editar_pedido),
-            ("Recibir mercancía de un pedido", self.recibir),
+            ("Recibir mercancía de un pedido (rápido, por producto)", self.recibir),
+            ("Pedidos realizados a proveedores (ver / crear / cerrar)", self.pedidos_realizados),
+            ("Ingreso de pedidos (cotejar lo que llegó; con o sin pedido)", self.ingreso),
+            ("Recordatorios para proveedores (material que faltó)", self.recordatorios),
             ("Exportar la lista de pedidos a CSV", self.exportar_pedidos),
             ("Historial de movimientos de un producto", self.historial),
         ])
@@ -159,6 +162,104 @@ class MenuNegocio:
         a = self.inv.recibir(codigo, int(txt) if txt else None)
         self.io.decir(f"  ✓ Existencia ahora: {self.inv.existencia(codigo)}")
         self.mostrar_alertas([a] if a else [], "AÚN POR DEBAJO DEL MÍNIMO")
+        self.io.pausa()
+
+    # ------------------------------------------------ pedidos realizados e ingreso
+    def pedidos_realizados(self) -> None:
+        self._seguro(self._pedidos_realizados)
+
+    def _mostrar_ordenes(self, ordenes) -> None:
+        self.m._tabla([[o["id"], o["fecha"][:10], o["proveedor"] or "-", o["lineas"], o["faltan_total"], o["etiqueta"]] for o in ordenes],
+                      ["#", "Fecha", "Proveedor", "Prod.", "Faltan", "Estado"])
+
+    def _pedidos_realizados(self) -> None:
+        rec = self.app.recepciones
+        self.io.titulo("PEDIDOS REALIZADOS A PROVEEDORES")
+        ordenes = rec.ordenes()
+        self._mostrar_ordenes(ordenes) if ordenes else self.io.decir("  (aún no hay pedidos)")
+        self.io.decir("\n  1) Crear pedido con la lista de pedidos pendientes   2) Crear pedido tecleando renglones"
+                      "\n  3) Ver el detalle y el log de uno   4) Cerrar con faltante   5) Cancelar   Enter = volver")
+        op = self.io.preguntar("Opción")
+        if op in ("1", "2"):
+            prov = self.io.preguntar("Número de proveedor (Enter = sin proveedor)")
+            nota = self.io.preguntar("Nota (opcional)")
+            pid = int(prov) if prov else None
+            if op == "1":
+                oid = rec.orden_desde_lista(pid, nota=nota)
+            else:
+                lineas = []
+                while True:
+                    c = self.io.preguntar("Código (Enter para terminar)")
+                    if not c:
+                        break
+                    lineas.append((c, int(self.io.numero("Cantidad pedida", 1, 1, entero=True))))
+                oid = rec.crear_orden(lineas, pid, nota)
+            self.io.decir(f"  ✓ Pedido #{oid} creado")
+        elif op in ("3", "4", "5"):
+            oid = int(self.io.numero("Número de pedido", None, 1, entero=True))
+            if op == "3":
+                o = rec.orden(oid)
+                self.io.decir(f"\n  Pedido #{oid} · {o['proveedor'] or 'sin proveedor'} · {o['etiqueta']}")
+                self.m._tabla([[r["codigo"], r["descripcion"][:30], r["pedida"], r["recibida"], r["faltan"], r["de_mas"]] for r in o["renglones"]],
+                              ["Código", "Producto", "Pedidas", "Recibidas", "Faltan", "De más"])
+                for x in reversed(rec.log(oid, 30)):
+                    self.io.decir(f"   {x['fecha'][:16]}  {x['detalle']}")
+            elif op == "4":
+                rec.cerrar_orden(oid, self.io.preguntar("Motivo"))
+                self.io.decir("  ✓ Pedido cerrado")
+            else:
+                rec.cancelar_orden(oid, self.io.preguntar("Motivo"))
+                self.io.decir("  ✓ Pedido cancelado")
+        self.io.pausa()
+
+    def ingreso(self) -> None:
+        self._seguro(self._ingreso)
+
+    def _ingreso(self) -> None:
+        rec = self.app.recepciones
+        abiertos = rec.ordenes(solo_pendientes=True)
+        self.io.titulo("INGRESO DE PEDIDOS")
+        if abiertos:
+            self._mostrar_ordenes(abiertos)
+        txt = self.io.preguntar("Número de pedido que llegó (Enter = ingreso SIN pedido)")
+        oid = int(txt) if txt else None
+        lineas = []
+        self.io.decir("  Escanea o teclea cada producto; cada lectura suma +1 (o escribe «código x cantidad»). Enter vacío = terminar.")
+        while True:
+            t = self.io.preguntar("Producto")
+            if not t:
+                break
+            cant = 1
+            if " x " in t.lower():
+                t, _, n = t.lower().partition(" x ")
+                cant = int(n)
+            lineas.append((t.strip(), cant))
+        if not lineas:
+            return self.io.decir("  (nada que registrar)")
+        r = rec.registrar_llegada(lineas, oid)
+        self.io.decir(f"\n  ✓ Recepción #{r['recepcion_id']} guardada")
+        self.m._tabla([[x["codigo"], x["descripcion"][:28], x["cantidad"], x["despues"],
+                        "" if x["pedida"] is None else f"{x['pedida']}/{x['recibida']}",
+                        "NO PEDIDO" if x["no_pedido"] else (f"+{x['de_mas']} de más" if x["de_mas"] else "")] for x in r["lineas"]],
+                      ["Código", "Producto", "Llegó", "Existencia", "Ped./Rec.", "Nota"])
+        for f in r["faltantes"]:
+            self.io.decir(f"   ⚠ FALTÓ: {f['faltan']} × {f['descripcion']} ({f['codigo']}) — el pedido sigue abierto")
+        if r["completa"]:
+            self.io.decir("   ✓ Pedido completo")
+        self.mostrar_alertas([], "")
+        self.io.pausa()
+
+    def recordatorios(self) -> None:
+        self._seguro(self._recordatorios)
+
+    def _recordatorios(self) -> None:
+        self.io.titulo("RECORDAR AL PROVEEDOR: MATERIAL QUE FALTÓ")
+        recs = self.app.recepciones.recordatorios()
+        if not recs:
+            self.io.decir("  Nada pendiente con los proveedores.")
+        for r in recs:
+            self.io.decir(f"\n  Pedido #{r['orden_id']} · {r['proveedor']} · tel. {r['telefono'] or '-'} · desde {r['desde'][:10]}")
+            self.io.decir("\n".join("    " + ln for ln in r["texto"].splitlines()))
         self.io.pausa()
 
     def exportar_pedidos(self) -> None:
@@ -334,6 +435,7 @@ class MenuNegocio:
             rfc=self.io.preguntar("RFC", d["rfc"]),
             cp=self.io.preguntar("Código postal del negocio", d["cp"]),
             ticket_ancho=int(self.io.numero("Ancho de ticket por defecto en mm (58 u 80)", d["ticket_ancho"], 58, entero=True)),
+            nombre_programa=self.io.preguntar("Nombre del programa", d["nombre_programa"]),
             iva_tasa=self.io.numero("Tasa de IVA incluida en los precios (0 = no desglosar, 0.16 = 16 %)", d["iva_tasa"], 0),
             descuento_efectivo=self.io.numero("Descuento por pago en efectivo (0 = ninguno, 0.08 = 8 %)", d["descuento_efectivo"], 0))
         self.io.decir("  ✓ Guardado.")

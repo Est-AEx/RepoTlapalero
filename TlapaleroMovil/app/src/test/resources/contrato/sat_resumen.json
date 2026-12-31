@@ -1,0 +1,193 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "materiales": [
+   {
+    "material": "0",
+    "nombre": "COB-L",
+    "clave_tubo": "40141922",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "1",
+    "nombre": "COB-M",
+    "clave_tubo": "40141922",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "2",
+    "nombre": "COB-N",
+    "clave_tubo": "40141922",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "3",
+    "nombre": "PVC-S",
+    "clave_tubo": "40141914",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "4",
+    "nombre": "PVC-H",
+    "clave_tubo": "40141914",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "5",
+    "nombre": "CPVC-B",
+    "clave_tubo": "40141914",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "6",
+    "nombre": "CPVC-A",
+    "clave_tubo": "40141914",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "7",
+    "nombre": "PPR",
+    "clave_tubo": "40141914",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "8",
+    "nombre": "GALV",
+    "clave_tubo": "40141911",
+    "clave_codo": "40141751",
+    "clave_accesorio": "40141700",
+    "confianza_tubo": "media",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "media",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "9",
+    "nombre": "CABLE",
+    "clave_tubo": "26121600",
+    "clave_codo": "26121600",
+    "clave_accesorio": "26121600",
+    "confianza_tubo": "alta",
+    "confianza_codo": "alta",
+    "confianza_accesorio": "alta",
+    "confianza": "alta",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "A",
+    "nombre": "C-M-D",
+    "clave_tubo": "39131720",
+    "clave_codo": "39131720",
+    "clave_accesorio": "39131720",
+    "confianza_tubo": "baja",
+    "confianza_codo": "baja",
+    "confianza_accesorio": "baja",
+    "confianza": "baja",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "B",
+    "nombre": "C-M-G",
+    "clave_tubo": "39131720",
+    "clave_codo": "39131720",
+    "clave_accesorio": "39131720",
+    "confianza_tubo": "baja",
+    "confianza_codo": "baja",
+    "confianza_accesorio": "baja",
+    "confianza": "baja",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "C",
+    "nombre": "C-P-L",
+    "clave_tubo": "39131706",
+    "clave_codo": "39131706",
+    "clave_accesorio": "39131706",
+    "confianza_tubo": "baja",
+    "confianza_codo": "baja",
+    "confianza_accesorio": "baja",
+    "confianza": "baja",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "D",
+    "nombre": "C-P-P",
+    "clave_tubo": "39131706",
+    "clave_codo": "39131706",
+    "clave_accesorio": "39131706",
+    "confianza_tubo": "baja",
+    "confianza_codo": "baja",
+    "confianza_accesorio": "baja",
+    "confianza": "baja",
+    "ajuste_usuario": ""
+   },
+   {
+    "material": "E",
+    "nombre": "C-REG",
+    "clave_tubo": "39131720",
+    "clave_codo": "39131720",
+    "clave_accesorio": "39131720",
+    "confianza_tubo": "baja",
+    "confianza_codo": "baja",
+    "confianza_accesorio": "baja",
+    "confianza": "baja",
+    "ajuste_usuario": ""
+   }
+  ],
+  "cobertura": {
+   "media": 105,
+   "alta": 902,
+   "baja": 109
+  },
+  "ajustes": []
+ }
+}

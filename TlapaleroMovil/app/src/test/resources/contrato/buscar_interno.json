@@ -1,0 +1,14 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "tipo": "interno",
+  "coincidencias": [
+   {
+    "codigo": "0001",
+    "nombre": "COB-L-TRAMO TUBO-¾\"",
+    "precio": 200.0,
+    "existencia": 10
+   }
+  ]
+ }
+}

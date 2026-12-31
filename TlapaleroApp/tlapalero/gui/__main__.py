@@ -5,6 +5,18 @@ import argparse
 import sys
 
 
+def _ajustar_plataforma() -> None:
+    """En WSLg el selector desplegable (QComboBox) puede dejar una imagen fantasma con el modo Wayland. Si el usuario no eligió
+    plataforma, se usa X11 (xcb) cuando está disponible su biblioteca. Para forzar otra: QT_QPA_PLATFORM=wayland (o xcb)."""
+    import ctypes.util
+    import os
+    from .util import es_wsl
+    if os.environ.get("QT_QPA_PLATFORM") or not es_wsl():
+        return
+    if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY") and ctypes.util.find_library("xcb-cursor"):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tlapalero-gui", description="Catálogo de la tlapalería (interfaz gráfica)")
     ap.add_argument("--datos", help="Carpeta de datos (por defecto TlapaleroApp/data o $TLAPALERO_DATOS)")
@@ -17,12 +29,15 @@ def main(argv=None) -> int:
     from ..app import Aplicacion
     from .main_window import VentanaPrincipal
 
+    _ajustar_plataforma()
     qt = QApplication(sys.argv[:1])
     qt.setStyle("Fusion")
     from PySide6.QtWidgets import QDialog
     from .pages.usuarios import DialogoLogin
 
     app = Aplicacion.abrir(args.datos)
+    from . import apariencia
+    apariencia.aplicar(qt, app.prefs)                 # el inicio de sesión ya sale con el tema elegido
     try:
         while True:                                   # se repite mientras el usuario cierre sesión para entrar con otra cuenta
             if app.usuarios.requiere_login and app.sesion is None:

@@ -1,12 +1,14 @@
 """Ventana principal: barra lateral + páginas + deshacer global."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QPushButton,
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QApplication, QFrame, QScrollArea, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from .pages.ajustes import PaginaAjustes
 from .pages.catalogo import PaginaCatalogo
 from .pages.carteras import PaginaCarteras
+from .pages.codigos import PaginaCodigos
 from .pages.cotizar import PaginaCotizar
 from .pages.intercambio import PaginaIntercambio
 from .pages.usuarios import PaginaAuditoria, PaginaUsuarios
@@ -15,30 +17,25 @@ from .pages.precios import PaginaPrecios
 from .pages.productos import PaginaProductos
 from .pages.sat import PaginaSAT
 from .pages.ventas import PaginaVentas
+from . import apariencia
 from .util import avisar
 
-ESTILO = """
-QMainWindow, QWidget { font-size: 13px; }
-QListWidget#barra { background: #20324a; color: #dfe8f3; border: none; font-size: 15px; outline: 0; }
-QListWidget#barra::item { padding: 14px 18px; }
-QListWidget#barra::item:selected { background: #2f4d73; color: white; border-left: 4px solid #f2b134; }
-QListWidget#barra:disabled { color: #8fa0b5; }
-QPushButton { padding: 6px 14px; }
-QPushButton#primario { background: #2f6fba; color: white; font-weight: bold; border: 1px solid #25588f; border-radius: 4px; padding: 7px 18px; }
-QPushButton#primario:disabled { background: #9db6d4; border-color: #9db6d4; }
-QLabel#total { font-size: 16px; font-weight: bold; }
-QHeaderView::section { background: #e6ebf2; padding: 5px; border: none; border-right: 1px solid #cfd6e0; font-weight: bold; }
-QTableWidget { gridline-color: #e1e5ea; }
-"""
 
 
 class VentanaPrincipal(QMainWindow):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.setWindowTitle("Tlapalería — Catálogo")
-        self.resize(1180, 760)
-        self.setStyleSheet(ESTILO)
+        apariencia.aplicar(QApplication.instance(), app.prefs)           # tema, letra y márgenes de ESTA computadora
+        self.setWindowTitle(f"{app.nombre_programa} — Catálogo")
+        pantalla = QGuiApplication.primaryScreen()
+        if pantalla is not None:                                          # siempre abre CUADRADA y centrada
+            zona = pantalla.availableGeometry()
+            lado = apariencia.lado_inicial(zona)
+            self.resize(lado, lado)
+            self.move(zona.x() + (zona.width() - lado) // 2, zona.y() + (zona.height() - lado) // 2)
+        else:
+            self.resize(900, 900)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -48,17 +45,17 @@ class VentanaPrincipal(QMainWindow):
 
         izq = QWidget()
         izq.setFixedWidth(190)
-        izq.setStyleSheet("background:#20324a;")
+        izq.setObjectName("panelIzq")
         lv = QVBoxLayout(izq)
         lv.setContentsMargins(0, 0, 0, 0)
-        titulo = QLabel("  TLAPALERÍA")
-        titulo.setStyleSheet("color:#f2b134; font-size:16px; font-weight:bold; padding:18px 0 10px 8px;")
-        lv.addWidget(titulo)
+        self.lbl_titulo = QLabel(f"  {app.nombre_programa}")
+        self.lbl_titulo.setObjectName("tituloApp")
+        lv.addWidget(self.lbl_titulo)
         self.barra = QListWidget()
         self.barra.setObjectName("barra")
         lv.addWidget(self.barra, 1)
         self.btn_deshacer = QPushButton("↶  Deshacer cambio")
-        self.btn_deshacer.setStyleSheet("margin:10px; background:#3a5578; color:white; border:none; padding:9px;")
+        self.btn_deshacer.setObjectName("deshacer")
         self.btn_deshacer.clicked.connect(self.deshacer)
         lv.addWidget(self.btn_deshacer)
         raiz.addWidget(izq)
@@ -66,12 +63,21 @@ class VentanaPrincipal(QMainWindow):
         self.paginas = QStackedWidget()
         raiz.addWidget(self.paginas, 1)
         self.pag = {}
-        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaCarteras,
+        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaCodigos, PaginaCarteras,
                       PaginaProductos, PaginaAjustes, PaginaIntercambio, PaginaSAT, PaginaUsuarios, PaginaAuditoria):
             p = clase(app)
             self.pag[clase.titulo] = p
-            self.paginas.addWidget(p)
+            # cada página va en un área con desplazamiento: una página ancha ya no obliga a la ventana a ser más grande que la pantalla
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.NoFrame)
+            area.setWidget(p)
+            self.paginas.addWidget(area)
             self.barra.addItem(QListWidgetItem(clase.titulo))
+        for p in self.pag.values():
+            apariencia.aplicar_margen(p)
+            apariencia.ajustar_etiquetas(p)
+        self.setMinimumSize(620, 520)
         self.barra.currentRowChanged.connect(self._cambiar)
         self.barra.setCurrentRow(0)
 
@@ -87,9 +93,14 @@ class VentanaPrincipal(QMainWindow):
     def _cambiar(self, fila: int) -> None:
         if fila >= 0:
             self.paginas.setCurrentIndex(fila)
-            pagina = self.paginas.currentWidget()
+            pagina = self._pagina_actual()
             if hasattr(pagina, "refrescar"):
                 pagina.refrescar()
+
+    def _pagina_actual(self):
+        """La página visible (cada una vive dentro de un área con desplazamiento)."""
+        area = self.paginas.currentWidget()
+        return area.widget() if isinstance(area, QScrollArea) else area
 
     def actualizar_sesion(self) -> None:
         """Muestra quién tiene la sesión y oculta lo que solo ve el root."""
@@ -97,11 +108,23 @@ class VentanaPrincipal(QMainWindow):
         self.lbl_sesion.setText("Sin usuarios (modo abierto)   " if not u.requiere_login else
                                 f"👤 {s.usuario if s else '—'}{' (root)' if s and s.es_root else ''}"
                                 f"{'  ⚠ contraseña provisional: cámbiala' if s and s.clave_provisional else ''}   ")
-        self.lbl_sesion.setStyleSheet("color:#b26a00;font-weight:bold;" if s and s.clave_provisional else "")
+        self.lbl_sesion.setStyleSheet(f"color:{apariencia.tema_actual().texto_aviso};font-weight:bold;"
+                                      if s and s.clave_provisional else "")
         ver_audit = (not u.requiere_login) or bool(s and s.es_root)
         for i in range(self.barra.count()):
             if self.barra.item(i).text() == "Auditoría":
                 self.barra.item(i).setHidden(not ver_audit)
+
+    def aplicar_apariencia(self) -> None:
+        """Vuelve a aplicar tema, letra, márgenes y nombre del programa (tras cambiarlos en Configuración)."""
+        apariencia.aplicar(QApplication.instance(), self.app.prefs)
+        nombre = self.app.nombre_programa
+        self.setWindowTitle(f"{nombre} — Catálogo")
+        self.lbl_titulo.setText(f"  {nombre}")
+        for p in self.pag.values():
+            apariencia.aplicar_margen(p)
+        self.actualizar_sesion()
+        self.refrescar_todo()
 
     def cerrar_sesion(self) -> None:
         self.app.usuarios.logout()
@@ -131,7 +154,7 @@ class VentanaPrincipal(QMainWindow):
     # -------------------------------------------------------------------- cambios
     def _catalogo_cambio(self, descripcion: str) -> None:
         """El catálogo o los precios cambiaron: refresca las páginas que muestran esos datos."""
-        actual = self.paginas.currentWidget()
+        actual = self._pagina_actual()
         if hasattr(actual, "refrescar") and descripcion != "precios":
             actual.refrescar()
         self._actualizar_deshacer()

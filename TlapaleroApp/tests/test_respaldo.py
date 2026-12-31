@@ -38,7 +38,7 @@ def test_crear_y_verificar(datos_vivos, tmp_path):
     r = rp.verificar_respaldo(f)
     assert r["ok"], r["problemas"]
     m = r["manifiesto"]
-    assert m["ventas"] == 5 and m["esquema"] == "4" and m["ultimo_cambio"] > 5 and not m["con_imagenes"]
+    assert m["ventas"] == 5 and m["esquema"] == "6" and m["ultimo_cambio"] > 5 and not m["con_imagenes"]
     assert {"negocio.db", "tlapalero.db", "config.json"} <= set(m["archivos"])
 
 
@@ -205,14 +205,14 @@ def test_el_estado_del_servidor_informa_el_ultimo_respaldo(app):
     resp = Path(tempfile.mkdtemp())
     app.usuarios.crear_root("dueno", CLAVE)
     app.usuarios.logout()
-    with TestClient(crear_app(app, carpeta_respaldos=resp)) as c:
+    with TestClient(crear_app(app, carpeta_respaldos=resp), client=("127.0.0.1", 50000)) as c:
         tok = c.post("/sesion", json={"usuario": "dueno", "clave": CLAVE}).json()["token"]
         h = {"Authorization": f"Bearer {tok}"}
         assert c.get("/estado", headers=h).json()["respaldo"] == {"archivo": None, "antiguedad_horas": None}
         f = rp.crear_respaldo(app.rutas.datos, resp)
         r = c.get("/estado", headers=h).json()
         assert r["respaldo"]["archivo"] == f.name and r["respaldo"]["antiguedad_horas"] < 0.1
-        assert r["esquema"] == "4" and r["clave_provisional"] is False and r["disco_libre_mb"] > 0
+        assert r["esquema"] == "6" and r["clave_provisional"] is False and r["disco_libre_mb"] > 0
 
 
 def test_los_respaldos_no_son_legibles_por_todos(datos_vivos, tmp_path):

@@ -69,6 +69,10 @@ Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `co
 - **Factura:** PDF por folio con tus datos de negocio. Es un **comprobante interno, no un CFDI**. Si fijas una tasa de IVA, se desglosa suponiendo que los precios ya lo incluyen (el total no cambia).
 - **Resumen:** ventas, total, ticket promedio, por forma de pago y más vendidos.
 
+## Pedidos a proveedores e ingreso de mercancía
+
+En **Inventario**: *Pedidos realizados* (qué se pidió, a quién, qué falta y la etiqueta **FALTÓ MATERIAL**, con texto listo para recordar al proveedor) e *Ingreso de pedidos*: eliges el pedido (o «sin pedido»), escaneas lo que llega y el programa coteja: de más → se suma y se anota en el log; faltante → el pedido sigue abierto hasta que llegue; algo no pedido → se agrega y se anota. Servidor: `/pedidos`, `/pedidos/recordatorios`, `/recepciones` (con `solicitud_id`).
+
 ## Carteras, tickets, Público general / Facturas e intercambio
 
 - **Carteras** (`core/carteras.py`): clientes (con datos fiscales) y proveedores; importar y exportar en `.csv`, `.xlsx` y `.json`. Consola: menús 19 y 20; GUI: página *Carteras*.
@@ -90,6 +94,24 @@ Se agregaron sobre el mismo núcleo (`core/inventario.py`, `core/ventas.py`, `co
 - Los precios **incluyen IVA** (16 % por defecto) y las ventas **en efectivo llevan 8 % de descuento** (ambos se cambian en *Datos del negocio*). El descuento se calcula por renglón y el ticket muestra Importe, Descuento, Subtotal, IVA y Total.
 - **Claves SAT** (`core/sat.py`, página *Claves SAT*, menú 23): clave de producto por material y tipo de pieza con su nivel de confianza, ajustables por material o producto. Los archivos para facturar incluyen clave, unidad, objeto de impuesto, IVA, forma y método de pago, y para la factura global: receptor genérico, información global sugerida y conceptos agrupados. **Son sugerencias: valídalas con tu contador.**
 - Primer arranque con usuarios: `python run_cli.py sembrar-root-provisional` crea `root` con una contraseña provisional que debes cambiar de inmediato.
+
+## Apariencia, TlapOS y códigos de barras de fabricantes
+
+- **Configuración → Apariencia**: 6 temas de color (claro, oscuro, medianoche, ferretería, bosque, contraste alto; todos con contraste ≥ 4.5), tamaño de letra, margen de las ventanas y **nombre del programa** (por defecto «TlapOS»). Se guarda por computadora en `preferencias.json`; el nombre se guarda con los datos del negocio.
+- La ventana siempre abre **cuadrada** y centrada. En las tablas se puede **deseleccionar** con clic en vacío, clic en la fila elegida o Esc.
+- Columna **«En existencia»** donde se muestra un producto: número en verde, **∅** en rojo si no hay, «—» si no se controla.
+- **Códigos de barras de fabricantes** (página y menú 24): biblioteca independiente del catálogo para cargar bases (Truper, etc.) por CSV/Excel y reconocer lo que se escanee. Un código nunca se repite: un choque lanza una **alarma** y no pisa lo existente.
+- **Escaneo en Inventario**: cada lectura suma +1 (da de alta el producto si hace falta). El servidor ofrece `GET /codigos/resolver` y `POST /inventario/escanear` (con llave de idempotencia) como base para la app móvil.
+
+## App Android y API del servidor
+
+`../TlapaleroMovil/` es la app **nativa Android** (Kotlin + Jetpack Compose) para teléfono y tableta: vende, cotiza,
+maneja inventario, pedidos e **Ingreso de pedidos con cámara**, catálogo, precios, códigos de fabricantes, carteras, SAT,
+facturación, usuarios y auditoría. Guía de instalación y compilación: `../TlapaleroMovil/GUIA_APP_ANDROID.md`.
+
+La app usa la API completa del servidor (`tlapalero/servidor/rutas_negocio.py`, registrada desde `web.py`): mismas
+reglas, permisos y auditoría que el escritorio; las operaciones que no deben repetirse llevan `solicitud_id`
+(reintento seguro). Documentación interactiva con el servidor encendido en `http://SERVIDOR:PUERTO/docs`.
 
 ## Servidor, respaldos y despliegue
 

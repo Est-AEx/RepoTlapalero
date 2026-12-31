@@ -1,0 +1,6 @@
+{
+ "status": 401,
+ "cuerpo": {
+  "detail": "Usuario o contraseña incorrectos"
+ }
+}

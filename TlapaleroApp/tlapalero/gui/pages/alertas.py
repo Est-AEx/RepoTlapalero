@@ -6,7 +6,7 @@ from typing import Iterable
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton, QVBoxLayout
 
-from ..util import DERECHA, celda, tabla
+from ..util import DERECHA, celda, pintar, tabla
 
 
 class DialogoAlertas(QDialog):
@@ -35,9 +35,8 @@ class DialogoAlertas(QDialog):
             estado = "AGOTADO" if a.nivel == "agotado" else "por agotarse"
             fila = [celda(a.codigo), celda(a.descripcion), celda(a.existencia, DERECHA), celda(a.minimo, DERECHA),
                     celda(estado), celda(a.cantidad_sugerida, DERECHA)]
-            color = QColor("#f8d7da") if a.nivel == "agotado" else QColor("#fff3cd")
             for j, c in enumerate(fila):
-                c.setBackground(color)
+                pintar(c, "agotado" if a.nivel == "agotado" else "bajo")
                 self.t.setItem(i, j, c)
         v.addWidget(self.t, 1)
         b = QHBoxLayout()

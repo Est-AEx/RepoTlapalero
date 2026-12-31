@@ -1,0 +1,19 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "id": 1,
+   "nombre": "Truper Mayoreo",
+   "rfc": "",
+   "contacto": "",
+   "telefono": "5551234567",
+   "email": "",
+   "direccion": "",
+   "condiciones": "",
+   "notas": "",
+   "activo": 1,
+   "creado": "2026-12-31 02:22:22",
+   "actualizado": "2026-12-31 02:22:22"
+  }
+ ]
+}

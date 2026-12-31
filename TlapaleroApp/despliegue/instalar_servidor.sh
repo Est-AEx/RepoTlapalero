@@ -12,12 +12,16 @@ SIN_UFW=0
 PUERTO=8765
 LAN_EXTRA=""
 REINICIO="03:30"
+MODO="local"
+RED_PRIVADA="100.64.0.0/10"
 
 uso() {
   cat <<'USO'
 Uso: instalar_servidor.sh [opciones]
   --simular            muestra los pasos sin ejecutar nada
   --puerto N           puerto del servidor (por defecto 8765)
+  --modo M             local (solo la red del negocio, por omisión) | red-privada (además la VPN, sin ventas desde ella)
+  --red-privada CIDR   rango de la VPN (por omisión 100.64.0.0/10 de Tailscale; con WireGuard el tuyo)
   --lan CIDR           red local extra desde la que se permite SSH (por defecto ya se permiten las redes privadas)
   --reinicio HH:MM     hora del reinicio automático tras actualizaciones de seguridad (por defecto 03:30)
   --sin-ufw            no configura el cortafuegos
@@ -29,6 +33,8 @@ while [[ $# -gt 0 ]]; do
     --simular) SIMULAR=1 ;;
     --sin-ufw) SIN_UFW=1 ;;
     --puerto) PUERTO="${2:?falta el número de puerto}"; shift ;;
+    --modo) MODO="${2:?falta el modo}"; shift ;;
+    --red-privada) RED_PRIVADA="${2:?falta la red}"; shift ;;
     --lan) LAN_EXTRA="${2:?falta la red}"; shift ;;
     --reinicio) REINICIO="${2:?falta la hora}"; shift ;;
     -h|--help) uso; exit 0 ;;
@@ -36,6 +42,8 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+case "$MODO" in local|red-privada) ;; *) echo "--modo debe ser local o red-privada" >&2; exit 1 ;; esac
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FUENTE="$(cd "$AQUI/.." && pwd)"
@@ -103,7 +111,9 @@ paso "Configuración (no se sobrescribe si ya existe)"
 if [[ -f "$DIR_CFG/servidor.env" ]]; then
   echo "   $DIR_CFG/servidor.env ya existe: se conserva."
 else
-  sed "s/^TLAPALERO_PUERTO=.*/TLAPALERO_PUERTO=$PUERTO/" "$AQUI/servidor.env.ejemplo" | escribir "$DIR_CFG/servidor.env" 640
+  ESCUCHAR="127.0.0.1"; [[ "$MODO" == "red-privada" ]] && ESCUCHAR="0.0.0.0"
+  sed -e "s/^TLAPALERO_PUERTO=.*/TLAPALERO_PUERTO=$PUERTO/" -e "s/^TLAPALERO_MODO=.*/TLAPALERO_MODO=$MODO/" \
+      -e "s#^TLAPALERO_RED_PRIVADA=.*#TLAPALERO_RED_PRIVADA=$RED_PRIVADA#" -e "s/^TLAPALERO_ESCUCHAR=.*/TLAPALERO_ESCUCHAR=$ESCUCHAR/" "$AQUI/servidor.env.ejemplo" | escribir "$DIR_CFG/servidor.env" 640
   ejecutar chgrp "$USUARIO" "$DIR_CFG/servidor.env"
 fi
 
@@ -132,7 +142,7 @@ paso "Que la computadora nunca se suspenda"
 ejecutar systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 
 if [[ $SIN_UFW -eq 0 ]]; then
-  paso "Cortafuegos (ufw): todo cerrado salvo SSH desde redes privadas y el servidor SOLO por la red privada (tailscale0)"
+  paso "Cortafuegos (ufw): todo cerrado salvo SSH y el servidor desde la red del local; la VPN (tailscale0) solo en modo red-privada"
   cliente_ssh="${SSH_CONNECTION:-}"
   cliente_ssh="${cliente_ssh%% *}"
   seguro=1
@@ -150,9 +160,12 @@ if [[ $SIN_UFW -eq 0 ]]; then
     ejecutar ufw default allow outgoing
     for red in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 ${LAN_EXTRA:+"$LAN_EXTRA"}; do
       ejecutar ufw allow from "$red" to any port 22 proto tcp
+      ejecutar ufw allow from "$red" to any port "$PUERTO" proto tcp          # las cajas del local
     done
-    ejecutar ufw allow in on tailscale0 to any port 22 proto tcp
-    ejecutar ufw allow in on tailscale0 to any port "$PUERTO" proto tcp
+    if [[ "$MODO" == "red-privada" ]]; then
+      ejecutar ufw allow in on tailscale0 to any port 22 proto tcp
+      ejecutar ufw allow in on tailscale0 to any port "$PUERTO" proto tcp     # teléfonos/tabletas por la VPN (solo cotizar e inventario)
+    fi
     ejecutar ufw --force enable
   fi
 fi
@@ -163,8 +176,10 @@ cat <<RESUMEN
         sudo -u $USUARIO env TLAPALERO_DATOS=$DIR_DATOS $DIR_APP/venv/bin/python $DIR_APP/app/run_cli.py sembrar-root-provisional
       y entrar con la consola para CAMBIAR la contraseña provisional:
         sudo -u $USUARIO env TLAPALERO_DATOS=$DIR_DATOS $DIR_APP/venv/bin/python $DIR_APP/app/run_cli.py     (menú 22)
-   2) Instalar y activar la red privada (Tailscale u otra) y anotar la dirección:  tailscale ip -4
-   3) Poner esa dirección en $DIR_CFG/servidor.env  (TLAPALERO_ESCUCHAR=...)  y reiniciar:
+   2) Modo elegido: $MODO.
+        local:        pon en $DIR_CFG/servidor.env  TLAPALERO_ESCUCHAR=<la IP fija del servidor en el local, p. ej. 192.168.1.50>
+        red-privada:  instala Tailscale/WireGuard, el archivo ya quedó con TLAPALERO_ESCUCHAR=0.0.0.0
+   3) Reiniciar el servidor tras editar la configuración:
         sudo systemctl restart tlapalero-servidor
    4) Comprobar:   curl http://127.0.0.1:$PUERTO/salud    y    journalctl -u tlapalero-servidor -n 30
    5) Probar un respaldo YA:   sudo systemctl start tlapalero-respaldo && ls -l $DIR_RESP

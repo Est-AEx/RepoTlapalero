@@ -58,7 +58,7 @@ class MenuPrincipal:
         if r:
             self.io.decir(f"\nPrimer arranque: datos importados del prototipo {r}")
         self.negocio.aviso_inicio()
-        self.io.menu("TLAPALERÍA - SISTEMA DE CATÁLOGO (consola)", [
+        self.io.menu(f"{self.app.nombre_programa} - SISTEMA DE CATÁLOGO (consola)", [
             ("Generar catálogo de códigos de barras", self.generar_catalogo),
             ("Generar cotización", self.cotizacion),
             ("Generar lista de precios", self.generar_lista),
@@ -82,6 +82,7 @@ class MenuPrincipal:
             ("Exportar / importar todo (paquete)", self.datos.menu_intercambio),
             ("Usuarios y seguridad", self.seguridad.menu),
             ("Claves SAT (para facturar)", self.datos.menu_sat),
+            ("Códigos de barras de fabricantes", self.datos.menu_codigos),
         ], texto_salir="Salir (todo ya está guardado)")
 
     # ------------------------------------------------------------- utilidades

@@ -1,0 +1,49 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "venta": {
+   "folio": 2,
+   "fecha": "2026-12-31 02:22:22",
+   "total": 400.0,
+   "cliente": "Constructora Uno",
+   "pago": "tarjeta",
+   "nota": "",
+   "estado": "activa",
+   "items": [
+    {
+     "codigo": "0001",
+     "descripcion": "COB-L-TRAMO TUBO-¾\"",
+     "cantidad": 2,
+     "precio": 200.0,
+     "subtotal": 400.0,
+     "descuento": 0.0
+    }
+   ],
+   "alertas": [],
+   "descuento": 0.0,
+   "tipo": "factura",
+   "cliente_id": 1,
+   "cliente_fiscal": {
+    "id": 1,
+    "nombre": "Constructora Uno",
+    "rfc": "XAXX010101000",
+    "razon_social": "CONSTRUCTORA UNO",
+    "regimen_fiscal": "601",
+    "uso_cfdi": "G03",
+    "cp_fiscal": "01000",
+    "email": "",
+    "telefono": "",
+    "direccion": "",
+    "notas": "",
+    "activo": 1,
+    "creado": "2026-12-31 02:22:22",
+    "actualizado": "2026-12-31 02:22:22"
+   },
+   "corte_id": null,
+   "exportada_en": null,
+   "advertencias": [],
+   "folio_texto": "000002"
+  },
+  "alertas": []
+ }
+}

@@ -168,6 +168,10 @@ INSTRUMENTADOS: dict[str, dict[str, tuple[str, str, dict]]] = {
         "fijar_minimo": ("inventario.minimo", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
         "fijar_minimo_global": ("inventario.minimo_global", "inventario", dict(eid=lambda a, k, r=None: "global")),
         "quitar": ("inventario.quitar", "inventario", dict(eid=_primero, antes=_inv)),
+        "escanear": ("inventario.escaneo", "inventario", dict(
+            agrupa=True, eid=lambda a, k, r: r["codigo"] or str(r["texto"]), si=lambda a, k, r: r["ok"],
+            detalle=lambda a, k, r: f"+{r['cantidad']} por escaneo de {r['texto']} ({r['antes']} → {r['despues']})"
+                                     + (" [alta nueva]" if r["nuevo"] else ""))),
         "recibir": ("inventario.recibir", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
         "cambiar_cantidad_pedido": ("pedidos.cantidad", "pedido", dict(eid=_primero)),
         "marcar_pedido": ("pedidos.marcar", "pedido", dict(eid=_primero)),
@@ -225,6 +229,29 @@ for _nombre in ("clientes", "proveedores"):
         "exportar": (f"{_ent}.exportar", _ent, dict(eid=lambda a, k, r=None: Path(str(a[0])).name,
                                                     detalle=lambda a, k, r: f"{r} registro(s)")),
     }
+INSTRUMENTADOS["recepciones"] = {
+    "crear_orden": ("pedidos.crear", "pedido_proveedor", dict(eid=lambda a, k, r: f"#{r}", detalle=lambda a, k, r: f"pedido #{r}")),
+    "orden_desde_lista": ("pedidos.crear", "pedido_proveedor", dict(eid=lambda a, k, r: f"#{r}", detalle=lambda a, k, r: f"pedido #{r} desde la lista de pedidos")),
+    "registrar_llegada": ("pedidos.ingreso", "pedido_proveedor", dict(
+        agrupa=True, eid=lambda a, k, r: f"#{r['orden_id']}" if r["orden_id"] else "sin pedido",
+        detalle=lambda a, k, r: f"recepción #{r['recepcion_id']}: " + ", ".join(f"{x['codigo']} +{x['cantidad']}" for x in r["lineas"])[:600]
+        + (f" · FALTÓ: " + ", ".join(f"{x['codigo']} {x['faltan']}" for x in r["faltantes"]) if r["faltantes"] else "")
+        + (f" · DE MÁS: " + ", ".join(f"{x['codigo']} {x['de_mas']}" for x in r["de_mas"]) if r["de_mas"] else ""))),
+    "cerrar_orden": ("pedidos.cerrar", "pedido_proveedor", dict(eid=lambda a, k, r=None: f"#{a[0]}")),
+    "cancelar_orden": ("pedidos.cancelar", "pedido_proveedor", dict(eid=lambda a, k, r=None: f"#{a[0]}")),
+}
+INSTRUMENTADOS["codigos_externos"] = {
+    "agregar": ("codigos_externos.agregar", "codigo_externo", dict(eid=lambda a, k, r: str(a[0]) if a else str(r),
+                                                                    detalle=lambda a, k, r: f"{(a[1] if len(a) > 1 else k.get('descripcion', ''))[:60]}")),
+    "actualizar": ("codigos_externos.actualizar", "codigo_externo", dict(eid=_primero)),
+    "vincular": ("codigos_externos.vincular", "codigo_externo", dict(eid=_primero, detalle=lambda a, k, r: f"→ {a[1] if len(a) > 1 else ''}")),
+    "desvincular": ("codigos_externos.desvincular", "codigo_externo", dict(eid=_primero)),
+    "eliminar": ("codigos_externos.eliminar", "codigo_externo", dict(eid=_primero)),
+    "importar": ("codigos_externos.importar", "codigo_externo", dict(agrupa=True, eid=lambda a, k, r=None: Path(str(a[0])).name,
+                                                                      si=lambda a, k, r: not r.simulado, detalle=lambda a, k, r: r.texto)),
+    "exportar": ("codigos_externos.exportar", "codigo_externo", dict(eid=lambda a, k, r=None: Path(str(a[0])).name,
+                                                                      detalle=lambda a, k, r: f"{r} registro(s)")),
+}
 INSTRUMENTADOS["__app__"] = {
     "restaurar_respaldo": ("config.restaurar_respaldo", "config", dict(root=True, eid=lambda a, k, r=None: Path(str(a[0])).name)),
     "deshacer": ("config.deshacer", "config", dict(eid=lambda a, k, r=None: "último cambio", detalle=lambda a, k, r: str(r or ""))),

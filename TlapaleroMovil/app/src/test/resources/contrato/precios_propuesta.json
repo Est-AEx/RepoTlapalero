@@ -1,0 +1,19 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "codigo": "0000",
+   "nombre": "COB-L-TRAMO TUBO-½\"",
+   "actual": 100.0,
+   "nuevo": 110.0,
+   "cambia": true
+  },
+  {
+   "codigo": "0001",
+   "nombre": "COB-L-TRAMO TUBO-¾\"",
+   "actual": 200.0,
+   "nuevo": 220.0,
+   "cambia": true
+  }
+ ]
+}

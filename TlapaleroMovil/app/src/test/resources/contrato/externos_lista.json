@@ -1,0 +1,21 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "total": 1,
+  "vinculados": 0,
+  "sin_vincular": 1,
+  "filas": [
+   {
+    "gtin": "07501206600016",
+    "codigo": "7501206600016",
+    "descripcion": "Tubo Truper",
+    "marca": "Truper",
+    "referencia": "",
+    "codigo_interno": "",
+    "fuente": "app móvil",
+    "creado": "2026-12-31 02:22:22",
+    "actualizado": "2026-12-31 02:22:22"
+   }
+  ]
+ }
+}

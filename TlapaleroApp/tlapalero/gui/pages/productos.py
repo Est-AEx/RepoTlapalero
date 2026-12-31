@@ -287,7 +287,7 @@ class TabSubtipos(QWidget):
         self.foto = QLabel("(selecciona un subtipo)")
         self.foto.setAlignment(Qt.AlignCenter)
         self.foto.setMinimumSize(220, 220)
-        self.foto.setStyleSheet("border: 1px solid #bbb; background: #fafafa;")
+        self.foto.setObjectName("foto")
         pv.addWidget(self.foto)
         self.c_mat_foto = QComboBox()
         self.c_mat_foto.currentIndexChanged.connect(self._pintar_foto)

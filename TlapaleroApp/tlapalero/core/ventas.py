@@ -266,12 +266,13 @@ class ServicioVentas:
             "iva_tasa": float(self.db.get_meta("iva_tasa", "0.16")),             # los precios ya incluyen IVA
             "descuento_efectivo": float(self.db.get_meta("descuento_efectivo", "0.08")),
             "ticket_ancho": int(self.db.get_meta("ticket_ancho", "80")),
+            "nombre_programa": self.db.get_meta("nombre_programa", "TlapOS"),
         }
 
     def guardar_datos_negocio(self, *, nombre: Optional[str] = None, direccion: Optional[str] = None,
                               telefono: Optional[str] = None, rfc: Optional[str] = None, cp: Optional[str] = None,
                               iva_tasa: Optional[float] = None, ticket_ancho: Optional[int] = None,
-                              descuento_efectivo: Optional[float] = None) -> None:
+                              descuento_efectivo: Optional[float] = None, nombre_programa: Optional[str] = None) -> None:
         for clave, valor in (("nombre", nombre), ("direccion", direccion), ("telefono", telefono),
                              ("rfc", rfc), ("cp", cp)):
             if valor is not None:
@@ -280,6 +281,11 @@ class ServicioVentas:
             if not 0 <= float(iva_tasa) < 1:
                 raise ErrorVenta("La tasa de IVA va entre 0 y 1 (por ejemplo 0.16 para 16 %; 0 = sin desglose)")
             self.db.set_meta("iva_tasa", str(float(iva_tasa)))
+        if nombre_programa is not None:
+            nombre_programa = nombre_programa.strip()
+            if not 1 <= len(nombre_programa) <= 30:
+                raise ErrorVenta("El nombre del programa debe tener entre 1 y 30 caracteres")
+            self.db.set_meta("nombre_programa", nombre_programa)
         if descuento_efectivo is not None:
             if not 0 <= float(descuento_efectivo) < 1:
                 raise ErrorVenta("El descuento en efectivo va entre 0 y 1 (por ejemplo 0.08 para 8 %; 0 = sin descuento)")

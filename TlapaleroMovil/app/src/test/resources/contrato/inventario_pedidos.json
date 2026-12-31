@@ -1,0 +1,15 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "codigo": "0000",
+   "motivo": "por_agotarse",
+   "existencia": 3,
+   "minimo": 5,
+   "cantidad": 6,
+   "estado": "pendiente",
+   "fecha": "2026-12-31 02:22:22",
+   "descripcion": "COB-L-TRAMO TUBO-½\""
+  }
+ ]
+}

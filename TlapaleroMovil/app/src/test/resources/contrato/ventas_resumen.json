@@ -1,0 +1,28 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "ventas": 2,
+  "canceladas": 0,
+  "total": 492.0,
+  "descuentos": 8.0,
+  "ticket_promedio": 246.0,
+  "por_pago": {
+   "efectivo": 92.0,
+   "tarjeta": 400.0
+  },
+  "mas_vendidos": [
+   {
+    "codigo": "0001",
+    "descripcion": "COB-L-TRAMO TUBO-¾\"",
+    "piezas": 2,
+    "importe": 400.0
+   },
+   {
+    "codigo": "0000",
+    "descripcion": "COB-L-TRAMO TUBO-½\"",
+    "piezas": 1,
+    "importe": 100.0
+   }
+  ]
+ }
+}

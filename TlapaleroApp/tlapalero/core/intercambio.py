@@ -29,9 +29,9 @@ from typing import Iterable, Optional
 from ..storage.negocio_store import ahora
 
 FORMATO_VERSION = 1
-SECCIONES = ("config", "precios", "inventario", "pedidos", "clientes", "proveedores", "negocio", "ventas")
+SECCIONES = ("config", "precios", "inventario", "pedidos", "clientes", "proveedores", "codigos_externos", "negocio", "ventas")
 CLAVES_NEGOCIO = ("negocio_nombre", "negocio_direccion", "negocio_telefono", "negocio_rfc", "negocio_cp",
-                  "iva_tasa", "descuento_efectivo", "ticket_ancho")
+                  "iva_tasa", "descuento_efectivo", "ticket_ancho", "nombre_programa")
 
 
 class ErrorIntercambio(ValueError):
@@ -72,6 +72,9 @@ class Intercambio:
             cartera = getattr(a, nombre)
             return [{k: r[k] for k in cartera.campos} | {"activo": bool(r["activo"])}
                     for r in cartera.listar(incluir_inactivos=True, limite=10_000_000)]
+        if nombre == "codigos_externos":
+            return [{k: f[k] for k in ("codigo", "descripcion", "marca", "referencia", "codigo_interno", "fuente")}
+                    for f in a.codigos_externos.buscar(limite=10_000_000)]
         if nombre == "negocio":
             return {c: db.get_meta(c) for c in CLAVES_NEGOCIO if db.get_meta(c) is not None}
         if nombre == "ventas":
@@ -211,6 +214,10 @@ class Intercambio:
 
     def _imp_proveedores(self, d, simular: bool) -> str:
         return self._imp_cartera("proveedores", d, simular)
+
+    def _imp_codigos_externos(self, d, simular: bool) -> str:
+        r = self.app.codigos_externos.importar_filas(d, "paquete", simular=simular)
+        return r.texto + (" ⚠ revisa los conflictos" if r.alarma else "")
 
     def _imp_negocio(self, d, simular: bool) -> str:
         if not simular:

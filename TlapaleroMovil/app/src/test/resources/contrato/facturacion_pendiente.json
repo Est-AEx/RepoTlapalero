@@ -1,0 +1,22 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "publico": {
+   "ventas": 1,
+   "total": 92.0,
+   "subtotal": 79.31,
+   "iva": 12.69,
+   "primera": "2026-12-31 02:22:22",
+   "ultima": "2026-12-31 02:22:22"
+  },
+  "factura": {
+   "ventas": 1,
+   "total": 400.0,
+   "subtotal": 344.83,
+   "iva": 55.17,
+   "primera": "2026-12-31 02:22:22",
+   "ultima": "2026-12-31 02:22:22"
+  },
+  "cortes": []
+ }
+}

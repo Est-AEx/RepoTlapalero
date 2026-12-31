@@ -10,11 +10,11 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QDialo
                                QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from ...core.ventas import ETIQUETAS_PAGO, FORMAS_PAGO, ErrorVenta
-from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+from ..escaneo import codigo_desde_texto
+from ..util import DERECHA, abrir_ruta, avisar, celda, celda_existencia, confirmar, fila_seleccionada, pintar, seguro, tabla
 from .alertas import mostrar_alertas
 from .carteras import DialogoRegistro
 
-ROJO = QColor("#f8d7da")
 
 
 class DialogoNegocio(QDialog):
@@ -213,7 +213,10 @@ class PaginaVentas(QWidget):
         texto = self.ed_codigo.text().strip()
         if not texto:
             return
-        codigo = texto.split()[0].upper()
+        codigo = codigo_desde_texto(self, self.app, texto)
+        if codigo is None:
+            self.ed_codigo.selectAll()
+            return
         item = self.cot.agregar(codigo, self.cant.value())
         self.ed_codigo.clear()
         self.cant.setValue(1)
@@ -258,10 +261,10 @@ class PaginaVentas(QWidget):
             falta = hay is not None and hay < pedido[it["codigo"]]
             celdas = [celda(it["codigo"]), celda(it["clave_mostrar"]), celda(it["cantidad"], DERECHA, editable=True),
                       celda(f"${it['precio_unitario']:,.2f}", DERECHA), celda(f"${it['subtotal']:,.2f}", DERECHA),
-                      celda("sin control" if hay is None else hay, DERECHA)]
+                      celda_existencia(hay)]
             for j, c in enumerate(celdas):
                 if falta or it["precio_unitario"] <= 0:
-                    c.setBackground(ROJO)
+                    pintar(c, "error")
                 self.t.setItem(i, j, c)
         self._cargando = False
         calc = self.ven.calcular(self.cot, self.c_pago.currentData() or "efectivo")
@@ -354,7 +357,7 @@ class PaginaVentas(QWidget):
                       celda(f"${v.total:,.2f}", DERECHA), celda(estado)]
             for j, c in enumerate(celdas):
                 if not v.activa:
-                    c.setForeground(QColor("#999999"))
+                    pintar(c, "tenue")
                 h["th"].setItem(i, j, c)
         r = self.ven.resumen(desde=desde, tipo=tipo)
         h["lbl"].setText(f"<b>{r['ventas']}</b> venta(s) — total <b>${r['total']:,.2f}</b> — ticket promedio "

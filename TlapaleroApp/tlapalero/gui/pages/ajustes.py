@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout,
                                QWidget, QDialogButtonBox, QInputDialog, QListWidget)
 
 from ...core.gestion import CLAVES_COLOR
 from ...storage.migrar import exportar_formato_prototipo
+from ...core.preferencias import MARGEN_MAX, MARGEN_MIN, TAM_LETRA
+from ..temas import TEMAS
 from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
 
 NOMBRES_COLOR = {
@@ -300,6 +302,111 @@ class TabDatos(QWidget):
             self.app.restaurar_respaldo(ruta)
 
 
+NOMBRES_LETRA = {"pequena": "Pequeña", "normal": "Normal", "grande": "Grande", "muy_grande": "Muy grande"}
+
+
+class TabApariencia(QWidget):
+    """Tema de color, tamaño de letra, márgenes y nombre del programa. Lo visual es de ESTA computadora; el nombre es del negocio."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self._cargando = True
+        v = QVBoxLayout(self)
+        form = QFormLayout()
+        self.c_tema = QComboBox()
+        for clave, t in TEMAS.items():
+            self.c_tema.addItem(t.nombre, clave)
+        self.muestras = QHBoxLayout()
+        self.lbl_muestras: list[QLabel] = []
+        for _ in range(7):
+            m = QLabel()
+            m.setFixedSize(34, 22)
+            self.lbl_muestras.append(m)
+            self.muestras.addWidget(m)
+        self.muestras.addStretch(1)
+        self.c_letra = QComboBox()
+        for clave, nombre in NOMBRES_LETRA.items():
+            self.c_letra.addItem(f"{nombre} ({TAM_LETRA[clave]} px)", clave)
+        self.sp_margen = QSpinBox()
+        self.sp_margen.setRange(MARGEN_MIN, MARGEN_MAX)
+        self.sp_margen.setSuffix(" px")
+        self.chk_nd = QCheckBox("Mostrar ∅ en rojo también en los productos que no llevan control de inventario (si no, se muestra «—»)")
+        self.ed_nombre = QLineEdit()
+        self.ed_nombre.setMaxLength(30)
+        b_nombre = QPushButton("Guardar nombre")
+        fila_nombre = QHBoxLayout()
+        fila_nombre.addWidget(self.ed_nombre, 1)
+        fila_nombre.addWidget(b_nombre)
+        form.addRow("Tema de color:", self.c_tema)
+        form.addRow("Colores del tema:", self.muestras)
+        form.addRow("Tamaño de letra:", self.c_letra)
+        form.addRow("Margen de las ventanas:", self.sp_margen)
+        form.addRow("", self.chk_nd)
+        form.addRow("Nombre del programa:", fila_nombre)
+        v.addLayout(form)
+        b_rest = QPushButton("Restablecer la apariencia")
+        v.addWidget(b_rest, 0, Qt.AlignLeft)
+        v.addWidget(QLabel("<i>El tema, la letra y los márgenes se guardan solo en esta computadora y se aplican al instante. "
+                           "El nombre del programa es del negocio: lo ven todos (por defecto «TlapOS»).</i>"))
+        v.addStretch(1)
+        self.c_tema.currentIndexChanged.connect(lambda *_: self._cambio())
+        self.c_letra.currentIndexChanged.connect(lambda *_: self._cambio())
+        self.sp_margen.valueChanged.connect(lambda *_: self._cambio())
+        self.chk_nd.toggled.connect(lambda *_: self._cambio())
+        b_nombre.clicked.connect(self.guardar_nombre)
+        self.ed_nombre.returnPressed.connect(self.guardar_nombre)
+        b_rest.clicked.connect(self.restablecer)
+        self.refrescar()
+
+    def _muestras(self) -> None:
+        t = TEMAS[self.c_tema.currentData()]
+        colores = [(t.fondo, "fondo"), (t.superficie, "superficie"), (t.acento, "acento"), (t.barra, "barra lateral"),
+                   (t.rol("ok")[0], "ok"), (t.rol("bajo")[0], "por agotarse"), (t.rol("agotado")[0], "agotado")]
+        for lbl, (c, nombre) in zip(self.lbl_muestras, colores):
+            lbl.setStyleSheet(f"background:{c}; border:1px solid {t.borde};")
+            lbl.setToolTip(nombre)
+
+    def refrescar(self) -> None:
+        self._cargando = True
+        pr = self.app.prefs
+        self.c_tema.setCurrentIndex(self.c_tema.findData(pr.get("tema")))
+        self.c_letra.setCurrentIndex(self.c_letra.findData(pr.get("tam_letra")))
+        self.sp_margen.setValue(pr.get("margen"))
+        self.chk_nd.setChecked(pr.get("sin_control_como_agotado"))
+        self.ed_nombre.setText(self.app.nombre_programa)
+        self._muestras()
+        self._cargando = False
+
+    def _aplicar(self) -> None:
+        ventana = self.window()
+        if hasattr(ventana, "aplicar_apariencia"):
+            ventana.aplicar_apariencia()
+
+    def _cambio(self) -> None:
+        if self._cargando:
+            return
+        self._muestras()
+        try:
+            self.app.prefs.set(tema=self.c_tema.currentData(), tam_letra=self.c_letra.currentData(), margen=self.sp_margen.value(),
+                               sin_control_como_agotado=self.chk_nd.isChecked())
+        except ValueError as e:
+            return avisar(self, str(e))
+        self._aplicar()
+
+    @seguro
+    def guardar_nombre(self) -> None:
+        self.app.ventas.guardar_datos_negocio(nombre_programa=self.ed_nombre.text())
+        self._aplicar()
+        self.ed_nombre.setText(self.app.nombre_programa)
+
+    def restablecer(self) -> None:
+        if confirmar(self, "¿Volver al tema, letra y márgenes originales?"):
+            self.app.prefs.restablecer()
+            self.refrescar()
+            self._aplicar()
+
+
 class PaginaAjustes(QWidget):
     titulo = "Configuración"
 
@@ -308,7 +415,7 @@ class PaginaAjustes(QWidget):
         v = QVBoxLayout(self)
         v.addWidget(QLabel("<h2>Configuración</h2>"))
         self.tabs = QTabWidget()
-        self.pestanas = [(TabGeneral(app), "General"), (TabColores(app), "Colores"),
+        self.pestanas = [(TabApariencia(app), "Apariencia"), (TabGeneral(app), "General"), (TabColores(app), "Colores"),
                          (TabEspeciales(app), "Códigos especiales y evitados"), (TabDatos(app), "Datos y respaldos")]
         for w, n in self.pestanas:
             self.tabs.addTab(w, n)

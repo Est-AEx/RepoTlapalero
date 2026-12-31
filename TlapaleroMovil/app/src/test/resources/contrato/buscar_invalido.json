@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "tipo": "texto",
+  "mensaje": "«zzz!» no es un código del catálogo ni un código de barras",
+  "coincidencias": []
+ }
+}

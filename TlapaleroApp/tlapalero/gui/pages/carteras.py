@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from ...core.carteras import ETIQUETAS
 from ...core.sat import REGIMENES, USOS_CFDI
-from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, seguro, tabla
+from ..util import abrir_ruta, avisar, celda, confirmar, fila_seleccionada, pintar, seguro, tabla
 
 class CampoCatalogo(QComboBox):
     """Lista editable del catálogo del SAT (régimen / uso de CFDI): muestra «clave — descripción», entrega la clave."""
@@ -130,7 +130,7 @@ class CarteraWidget(QWidget):
                       celda(r["email"]), celda("" if r["activo"] else "INACTIVO")]
             for j, c in enumerate(celdas):
                 if not r["activo"]:
-                    c.setForeground(QColor("#999999"))
+                    pintar(c, "tenue")
                 self.t.setItem(i, j, c)
         self.lbl.setText(f"{self.cartera.contar()} activo(s)")
 

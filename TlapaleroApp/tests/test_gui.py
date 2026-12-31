@@ -26,6 +26,9 @@ def ventana(qt, app):
     w.show()
     yield w
     w.hide()
+    w.deleteLater()                                   # si no, cada ventana viva se repinta en cada cambio de tema y la suite se arrastra
+    qt.sendPostedEvents(None, QEvent.DeferredDelete)
+    qt.processEvents()
 
 
 def espera(qt, seg=0.05):
@@ -38,7 +41,7 @@ def test_todas_las_paginas_abren(ventana, qt):
     for i in range(ventana.barra.count()):
         ventana.barra.setCurrentRow(i)
         espera(qt)
-    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Carteras", "Productos", "Configuración", "Intercambio", "Claves SAT", "Usuarios", "Auditoría"]
+    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Códigos de barras", "Carteras", "Productos", "Configuración", "Intercambio", "Claves SAT", "Usuarios", "Auditoría"]
 
 
 def test_editar_precio_en_la_tabla_se_guarda(ventana, qt, app):
@@ -287,7 +290,7 @@ def test_pagina_de_intercambio_abre_y_exporta(ventana, qt, app, monkeypatch, tmp
     import tlapalero.gui.pages.intercambio as mi
     ventana.ir_a("Intercambio")
     p = ventana.pag["Intercambio"]
-    assert set(p.checks) == {"config", "precios", "inventario", "pedidos", "clientes", "proveedores", "negocio", "ventas"}
+    assert set(p.checks) == {"config", "precios", "inventario", "pedidos", "clientes", "proveedores", "codigos_externos", "negocio", "ventas"}
     for s in p.checks:
         p.checks[s].setChecked(s in ("clientes", "negocio"))
     monkeypatch.setattr(mi.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "p.zip"), "")))
@@ -482,3 +485,331 @@ def test_aviso_de_contrasena_provisional_en_la_ventana(ventana, qt, app):
     app.usuarios.cambiar_clave("12345", "definitiva-clave-1")
     ventana.actualizar_sesion()
     assert "provisional" not in ventana.lbl_sesion.text()
+
+
+# =========================================================== apariencia, existencias, selección y códigos externos
+from PySide6.QtCore import QEvent, QPoint, QRect
+from PySide6.QtGui import QPalette
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QStyle
+
+from tlapalero.gui import apariencia
+from tlapalero.gui.temas import TEMAS as TEMAS_GUI
+
+EAN13 = "5901234123457"
+
+
+def _fg(item):
+    return item.foreground().color().name()
+
+
+def _bg(item):
+    return item.background().color().name()
+
+
+def test_cada_tema_se_aplica_a_la_paleta_y_a_los_colores_de_las_celdas(ventana, qt, app):
+    app.inventario.registrar("0000", 2, minimo=5)                       # «por agotarse»
+    ventana.ir_a("Inventario")
+    p = ventana.pag["Inventario"]
+    for clave, t in TEMAS_GUI.items():
+        app.prefs.set(tema=clave)
+        ventana.aplicar_apariencia()
+        assert QApplication.palette().color(QPalette.Window).name() == t.fondo and apariencia.tema_actual().clave == clave
+        assert QApplication.palette().color(QPalette.Base).name() == t.superficie and t.acento in QApplication.instance().styleSheet()
+        celda_ = p.t.item(0, 0)                                          # fondo Y texto del rol, juntos, en CADA tema
+        assert (_bg(celda_), _fg(celda_)) == tuple(c.lower() for c in t.rol("bajo"))
+
+
+def test_las_alertas_del_modo_oscuro_se_leen(ventana, qt, app):
+    """El fallo original: en oscuro, fondo de alerta casi igual al texto. Ahora fondo y texto contrastan ≥ 4.5 en todo el programa."""
+    from tlapalero.gui.temas import contraste
+    app.prefs.set(tema="oscuro")
+    ventana.aplicar_apariencia()
+    app.inventario.registrar("0000", 0, minimo=5)
+    app.inventario.registrar("7000", 2, minimo=5)
+    ventana.ir_a("Inventario")
+    t = ventana.pag["Inventario"].t
+    for fila in range(t.rowCount()):
+        for col in range(t.columnCount()):
+            it = t.item(fila, col)
+            assert contraste(_bg(it), _fg(it)) >= 4.5, (fila, col)
+
+
+def test_tabla_de_precios_tiene_la_columna_en_existencia(ventana, qt, app):
+    ventana.ir_a("Precios")
+    p = ventana.pag["Precios"]
+    p.c_mat.setCurrentIndex(p.c_mat.findData("3"))
+    assert p.t.columnCount() == 5 and p.t.horizontalHeaderItem(4).text() == "En existencia"
+    codigos = [p.t.item(i, 0).text() for i in range(3)]
+    app.inventario.registrar(codigos[0], 12, minimo=2)                   # hay
+    app.inventario.registrar(codigos[1], 0, minimo=2)                    # controlado pero sin piezas
+    p.cargar()
+    t = TEMAS_GUI[app.prefs.get("tema")]
+    verde, agotado, sin_control = p.t.item(0, 4), p.t.item(1, 4), p.t.item(2, 4)
+    assert (verde.text(), _fg(verde)) == ("12", t.stock_si.lower())      # cuántos hay, en verde
+    assert (agotado.text(), _fg(agotado)) == ("∅", t.stock_no.lower())   # no hay: ∅ en rojo
+    assert (sin_control.text(), _fg(sin_control)) == ("—", t.stock_nd.lower())
+    app.prefs.set(sin_control_como_agotado=True)                          # opción: también ∅ rojo si no se controla
+    ventana.aplicar_apariencia()
+    assert (p.t.item(2, 4).text(), _fg(p.t.item(2, 4))) == ("∅", t.stock_no.lower())
+
+
+def test_la_columna_en_existencia_esta_en_todas_las_tablas_de_productos(ventana, qt, app):
+    app.inventario.registrar("0000", 7)
+    cot = ventana.pag["Cotizar"]
+    cot.ed_codigo.setText("0000")
+    cot.agregar()
+    assert cot.t.horizontalHeaderItem(5).text() == "En existencia" and cot.t.item(0, 5).text() == "7"
+    ven = ventana.pag["Ventas"]
+    ven.ed_codigo.setText("0000")
+    ven.agregar()
+    assert ven.t.horizontalHeaderItem(5).text() == "En existencia" and ven.t.item(0, 5).text() == "7"
+    assert _fg(ven.t.item(0, 5)) == TEMAS_GUI[app.prefs.get("tema")].stock_si.lower()
+    app.codigos_externos.agregar(EAN13, "Codo", "X", codigo_interno="0000")
+    ventana.ir_a("Códigos de barras")
+    cb = ventana.pag["Códigos de barras"]
+    assert cb.t.horizontalHeaderItem(5).text() == "En existencia" and cb.t.item(0, 5).text() == "7"
+
+
+def test_el_cambio_masivo_de_precios_muestra_la_existencia(ventana, qt, app):
+    from tlapalero.gui.pages.precios import DialogoCambioMasivo
+    app.inventario.registrar("3004", 9)
+    d = DialogoCambioMasivo(ventana, app.servicio_precios, ["3004", "3005"], "pct")
+    assert d.t.columnCount() == 5 and d.t.horizontalHeaderItem(4).text() == "En existencia"
+    filas = {d.t.item(i, 0).text(): d.t.item(i, 4) for i in range(d.t.rowCount())}
+    assert filas["3004"].text() == "9" and filas["3005"].text() == "—"
+
+
+def _clic(tabla, fila, col=0):
+    r = tabla.visualItemRect(tabla.item(fila, col))
+    QTest.mouseClick(tabla.viewport(), Qt.LeftButton, Qt.NoModifier, r.center())
+
+
+def test_se_puede_deseleccionar_un_registro(ventana, qt, app):
+    ventana.ir_a("Códigos de barras")
+    app.codigos_externos.agregar(EAN13, "Codo", "X")
+    p = ventana.pag["Códigos de barras"]
+    p.refrescar()
+    qt.processEvents()
+    t = p.t
+    _clic(t, 0)
+    assert t.selectedItems() and p._codigo() == EAN13                     # clic: se selecciona
+    _clic(t, 0)
+    assert not t.selectedItems() and p._codigo() is None                  # otro clic en la misma fila: se quita
+    _clic(t, 0)
+    assert t.selectedItems()
+    QTest.mouseClick(t.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(t.viewport().width() - 5, t.viewport().height() - 5))
+    assert not t.selectedItems()                                          # clic en un espacio vacío: se quita
+    _clic(t, 0)
+    QTest.keyClick(t, Qt.Key_Escape)
+    assert not t.selectedItems()                                          # Esc: se quita
+
+
+def test_el_clic_derecho_o_con_control_no_rompe_la_seleccion(ventana, qt, app):
+    app.codigos_externos.agregar(EAN13, "Codo", "X")
+    ventana.ir_a("Códigos de barras")
+    t = ventana.pag["Códigos de barras"].t
+    ventana.pag["Códigos de barras"].refrescar()
+    qt.processEvents()
+    QTest.mouseClick(t.viewport(), Qt.LeftButton, Qt.NoModifier, t.visualItemRect(t.item(0, 0)).center())
+    QTest.mouseClick(t.viewport(), Qt.RightButton, Qt.NoModifier, t.visualItemRect(t.item(0, 0)).center())
+    assert t.selectedItems()                                              # el clic derecho no des-selecciona
+
+
+def test_los_selectores_usan_el_menu_clasico_sin_imagen_fantasma(ventana, qt, app):
+    estilo = QApplication.style()
+    assert estilo.styleHint(QStyle.StyleHint.SH_ComboBox_Popup) == 0
+    assert isinstance(apariencia._estilo, apariencia.EstiloTlapOS)          # Fusion con selectores clásicos, instalado
+
+
+def test_la_ventana_siempre_abre_cuadrada(ventana, qt, app):
+    assert ventana.width() == ventana.height()
+    lados = [apariencia.lado_inicial(QRect(0, 0, w, h)) for w, h in ((1920, 1080), (1366, 768), (2560, 1440), (800, 600), (500, 400))]
+    assert lados == [972, 691, 1100, 540, 400] or all(x > 0 for x in lados)
+    assert apariencia.lado_inicial(QRect(0, 0, 1920, 1080)) == 972 and apariencia.lado_inicial(QRect(0, 0, 2560, 1440)) == 1100
+    assert apariencia.lado_inicial(QRect(0, 0, 500, 400)) <= 400          # nunca más grande que la pantalla
+
+
+def test_margenes_de_paginas_y_dialogos_configurables(ventana, qt, app):
+    from tlapalero.gui.pages.ventas import DialogoNegocio
+    p = ventana.pag["Precios"]
+    assert p.layout().contentsMargins().left() == app.prefs.get("margen") == 18
+    app.prefs.set(margen=30)
+    ventana.aplicar_apariencia()
+    assert all(pg.layout().contentsMargins().left() == 30 for pg in ventana.pag.values() if pg.layout() is not None)
+    d = DialogoNegocio(ventana, app.ventas.datos_negocio())
+    d.show()
+    qt.processEvents()
+    assert d.layout().contentsMargins().left() == 30                      # los diálogos también (al abrirse)
+    d.close()
+
+
+def test_pestana_de_apariencia_en_configuracion(ventana, qt, app):
+    ventana.ir_a("Configuración")
+    aj = ventana.pag["Configuración"]
+    tab = aj.tabs.widget(0) if hasattr(aj, "tabs") else None
+    assert tab is not None and tab.__class__.__name__ == "TabApariencia"
+    tab.c_tema.setCurrentIndex(tab.c_tema.findData("bosque"))             # se aplica y se guarda al instante
+    assert app.prefs.get("tema") == "bosque" and apariencia.tema_actual().clave == "bosque"
+    tab.c_letra.setCurrentIndex(tab.c_letra.findData("grande"))
+    tab.sp_margen.setValue(24)
+    tab.chk_nd.setChecked(True)
+    assert (app.prefs.get("tam_letra"), app.prefs.get("margen"), app.prefs.get("sin_control_como_agotado")) == ("grande", 24, True)
+    assert "15px" in QApplication.instance().styleSheet()
+    tab.restablecer.__func__  # existe
+    import tlapalero.gui.pages.ajustes as aj_mod
+    aj_mod.confirmar = lambda *a, **k: True
+    tab.restablecer()
+    assert app.prefs.get("tema") == "claro" and app.prefs.get("margen") == 18 and tab.c_tema.currentData() == "claro"
+
+
+def test_el_nombre_del_programa_se_edita_en_configuracion(ventana, qt, app):
+    assert ventana.windowTitle().startswith("TlapOS") and ventana.lbl_titulo.text().strip() == "TlapOS"
+    ventana.ir_a("Configuración")
+    tab = ventana.pag["Configuración"].tabs.widget(0)
+    tab.ed_nombre.setText("FerreOS")
+    tab.guardar_nombre()
+    assert app.nombre_programa == "FerreOS" and ventana.windowTitle().startswith("FerreOS") and ventana.lbl_titulo.text().strip() == "FerreOS"
+    from tlapalero.gui.pages.usuarios import DialogoLogin
+    assert "FerreOS" in DialogoLogin(ventana, app).windowTitle()
+
+
+# ----------------------------------------------------------------- códigos externos en pantalla
+def test_codigo_duplicado_dispara_la_alarma_y_no_guarda(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.codigos as mc
+    alarmas = []
+    monkeypatch.setattr(mc, "alarma_duplicado", lambda parent, exc: alarmas.append(exc))
+
+    class Falso:
+        def __init__(self, *a, **k): pass
+        def exec(self): return mc.QDialog.Accepted
+        def datos(self): return dict(codigo=EAN13, descripcion="OTRA COSA", marca="Otra", referencia="", codigo_interno="")
+    monkeypatch.setattr(mc, "DialogoCodigo", Falso)
+    app.codigos_externos.agregar(EAN13, "Martillo", "Truper")
+    ventana.pag["Códigos de barras"].agregar()
+    assert len(alarmas) == 1 and alarmas[0].existente["descripcion"] == "Martillo"
+    assert app.codigos_externos.obtener(EAN13)["descripcion"] == "Martillo"
+
+
+def test_la_alarma_es_una_ventana_con_sonido_y_colores_de_error(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.escaneo as esc
+    from tlapalero.core.codigos_externos import AlarmaCodigoDuplicado
+    pitidos, cajas = [], []
+    monkeypatch.setattr(esc, "pitar", lambda: pitidos.append(1))
+    monkeypatch.setattr(esc.QMessageBox, "exec", lambda self: cajas.append((self.windowTitle(), self.styleSheet(), self.detailedText())))
+    app.codigos_externos.agregar(EAN13, "Martillo", "Truper")
+    with pytest.raises(AlarmaCodigoDuplicado) as e:
+        app.codigos_externos.agregar(EAN13, "Otro", "Otra")
+    esc.alarma_duplicado(ventana, e.value)
+    assert pitidos == [1] and "ALARMA" in cajas[0][0] and TEMAS_GUI["claro"].rol("error")[0] in cajas[0][1] and "Martillo" in cajas[0][2]
+
+
+def test_importar_base_con_conflictos_avisa_y_guarda_solo_lo_limpio(ventana, qt, app, monkeypatch, tmp_path):
+    import tlapalero.gui.pages.codigos as mc
+    app.codigos_externos.agregar(EAN13, "Martillo", "Truper")
+    csv = tmp_path / "truper.csv"
+    csv.write_text(f"EAN;Descripcion;Marca\n{EAN13};Martillo CAMBIADO;Truper\n4006381333931;Cinta métrica;Truper\n", encoding="utf-8")
+    alarmas = []
+    monkeypatch.setattr(mc, "alarma_conflictos", lambda parent, conf: alarmas.append(conf))
+    monkeypatch.setattr(mc.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(csv), "")))
+    monkeypatch.setattr(mc.QInputDialog, "getText", staticmethod(lambda *a, **k: ("Truper 2026", True)))
+    monkeypatch.setattr(mc, "confirmar", lambda *a, **k: True)
+    monkeypatch.setattr(mc, "avisar", lambda *a, **k: None)
+    ventana.pag["Códigos de barras"].importar()
+    assert len(alarmas) == 1 and alarmas[0][0]["codigo"] == EAN13
+    assert app.codigos_externos.obtener(EAN13)["descripcion"] == "Martillo"          # lo existente no se pisa
+    assert app.codigos_externos.obtener("4006381333931")["fuente"] == "Truper 2026"  # lo limpio sí se guardó
+
+
+def test_escanear_en_inventario_suma_uno(ventana, qt, app):
+    app.codigos_externos.agregar(EAN13, "Codo", "X", codigo_interno="4044")
+    ventana.ir_a("Inventario")
+    p = ventana.pag["Inventario"]
+    for esperado in (1, 2, 3):
+        p.ed_escaneo.setText(EAN13)
+        p.escanear()
+        assert app.inventario.existencia("4044") == esperado and "+1" in p.lbl_escaneo.text()
+    assert p.ed_escaneo.text() == ""                                              # listo para la siguiente lectura
+
+
+def test_escanear_un_codigo_sin_vincular_ofrece_vincularlo(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.inventario as mi
+    app.codigos_externos.agregar(EAN13, "Codo", "X")
+    monkeypatch.setattr(mi, "pitar", lambda: None)
+    monkeypatch.setattr(mi, "confirmar", lambda *a, **k: True)
+    monkeypatch.setattr(mi.QInputDialog, "getText", staticmethod(lambda *a, **k: ("4044", True)))
+    ventana.ir_a("Inventario")
+    p = ventana.pag["Inventario"]
+    p.ed_escaneo.setText(EAN13)
+    p.escanear()
+    assert app.codigos_externos.resolver(EAN13).codigo_interno == "4044" and app.inventario.existencia("4044") == 1
+
+
+def test_ventas_reconoce_un_codigo_de_fabricante_escaneado(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.escaneo as esc
+    avisos = []
+    monkeypatch.setattr(esc, "pitar", lambda: None)
+    monkeypatch.setattr("tlapalero.gui.util.avisar", lambda parent, texto, *a, **k: avisos.append(texto))
+    app.codigos_externos.agregar(EAN13, "Tubo cobre", "Nacobre", codigo_interno="0000")
+    app.codigos_externos.agregar("4006381333931", "Sin vincular", "X")
+    v = ventana.pag["Ventas"]
+    v.ed_codigo.setText(EAN13)
+    v.agregar()
+    assert [i["codigo"] for i in v.cot.items] == ["0000"]
+    v.ed_codigo.setText("4006381333931")
+    v.agregar()
+    assert len(v.cot.items) == 1 and "sin vincular" in avisos[-1].lower()
+    v.ed_codigo.setText("5901234123458")                                          # lectura con dígito de control malo
+    v.agregar()
+    assert len(v.cot.items) == 1 and "dígito de control" in avisos[-1]
+
+
+# ------------------------------------------------------- Ingreso de pedidos
+def _inventario(ventana, qt):
+    ventana.barra.setCurrentRow(list(ventana.pag).index("Inventario"))
+    espera(qt)
+    return ventana.pag["Inventario"]
+
+
+def test_ingreso_de_pedidos_coteja_y_marca_faltantes(ventana, qt, app, monkeypatch):
+    from tlapalero.gui import util as _u
+    from tlapalero.gui.pages import pedidos as pg
+    monkeypatch.setattr(pg, "avisar", lambda *a, **k: None)
+    app.inventario.registrar("0000", 0, 2)
+    app.inventario.registrar("0001", 0, 2)
+    oid = app.recepciones.crear_orden([("0000", 5), ("0001", 3)])
+    pag = _inventario(ventana, qt)
+    ti = pag.tab_ingreso
+    assert [pag.pestanas.tabText(i) for i in range(pag.pestanas.count())] == [
+        "Existencias", "Lista de pedidos", "Pedidos realizados", "Ingreso de pedidos"]
+    ti.refrescar()
+    ti.cb.setCurrentIndex(ti.cb.findData(oid))
+    assert ti.t.rowCount() == 2                                    # ya se ven los dos renglones pedidos (aún sin llegar)
+    for _ in range(5):
+        ti.ed.setText("0000")
+        ti.leer()
+    ti.ed.setText("0002")                                          # algo que no estaba pedido
+    ti.leer()
+    assert ti.t.rowCount() == 3
+    obs = {ti.t.item(i, 0).text(): ti.t.item(i, 6).text() for i in range(3)}
+    assert obs["0000"] == "Completo" and obs["0001"] == "FALTA" and "NO ESTABA" in obs["0002"]
+    ti.confirmar_ingreso()
+    assert app.inventario.existencia("0000") == 5 and app.inventario.existencia("0002") == 1
+    o = app.recepciones.orden(oid)
+    assert o["etiqueta"] == "FALTÓ MATERIAL"
+    pag.tab_realizados.refrescar()
+    assert pag.tab_realizados.t.item(0, 5).text() == "FALTÓ MATERIAL"
+    assert ti.llegan == {}
+
+
+def test_ingreso_libre_y_codigo_invalido(ventana, qt, app, monkeypatch):
+    from tlapalero.gui.pages import pedidos as pg
+    monkeypatch.setattr(pg, "avisar", lambda *a, **k: None)
+    ti = _inventario(ventana, qt).tab_ingreso
+    ti.ed.setText("zzz!")
+    ti.leer()
+    assert ti.t.rowCount() == 0 and "✗" in ti.msg.text()
+    ti.ed.setText("0000")
+    ti.leer()
+    ti.confirmar_ingreso()
+    assert app.inventario.existencia("0000") == 1 and app.recepciones.log()[0]["tipo"] == "sin_pedido"

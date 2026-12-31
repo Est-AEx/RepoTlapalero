@@ -1,0 +1,14 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "nombre": "TLAPALERIA OCAMPO",
+  "direccion": "",
+  "telefono": "",
+  "rfc": "",
+  "cp": "",
+  "iva_tasa": 0.16,
+  "descuento_efectivo": 0.08,
+  "ticket_ancho": 80,
+  "nombre_programa": "TlapOS"
+ }
+}

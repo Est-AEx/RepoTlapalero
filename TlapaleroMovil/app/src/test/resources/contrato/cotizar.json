@@ -1,0 +1,39 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "bruto": 400.0,
+  "descuento": 32.0,
+  "total": 368.0,
+  "tasa": 0.08,
+  "renglones": [
+   {
+    "codigo": "0000",
+    "clave_mostrar": "COB-L-TRAMO TUBO-½\"",
+    "clave_registro": "COBLTT13",
+    "codigo_numerico": "20260000",
+    "medida": "0",
+    "medida_legible": "½\"",
+    "cantidad": 2,
+    "precio_unitario": 100.0,
+    "subtotal": 200.0,
+    "descripcion": "COB-L-TRAMO TUBO-½\"",
+    "existencia": 4
+   },
+   {
+    "codigo": "0001",
+    "clave_mostrar": "COB-L-TRAMO TUBO-¾\"",
+    "clave_registro": "COBLTT19",
+    "codigo_numerico": "20260001",
+    "medida": "1",
+    "medida_legible": "¾\"",
+    "cantidad": 1,
+    "precio_unitario": 200.0,
+    "subtotal": 200.0,
+    "descripcion": "COB-L-TRAMO TUBO-¾\"",
+    "existencia": 10
+   }
+  ],
+  "sin_precio": [],
+  "sin_existencia": []
+ }
+}

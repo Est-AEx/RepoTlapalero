@@ -6,9 +6,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
-from ..util import (DERECHA, avisar, celda, confirmar, dinero, parse_dinero, seguro, tabla)
+from ..util import (DERECHA, avisar, celda, celda_existencia, confirmar, dinero, limpiar, parse_dinero, pintar, seguro, tabla)
 
-SIN_PRECIO = QColor(255, 236, 232)
 
 
 class DialogoCambioMasivo(QDialog):
@@ -35,7 +34,7 @@ class DialogoCambioMasivo(QDialog):
             self.valor.setPrefix("$ ")
             form.addRow("Precio para todos:", self.valor)
         v.addLayout(form)
-        self.t = tabla(["Código", "Producto", "Actual", "Nuevo"])
+        self.t = tabla(["Código", "Producto", "Actual", "Nuevo", "En existencia"])
         v.addWidget(self.t, 1)
         self.lbl = QLabel()
         v.addWidget(self.lbl)
@@ -53,6 +52,7 @@ class DialogoCambioMasivo(QDialog):
         return self.servicio.proponer_precio_fijo(self.codigos, self.valor.value())
 
     def _previa(self) -> None:
+        existencias = self.servicio.app.inventario.mapa_existencias()
         cambios = [f for f in self.propuesta() if f["cambia"]]
         self.t.setRowCount(len(cambios))
         for i, f in enumerate(cambios):
@@ -60,6 +60,7 @@ class DialogoCambioMasivo(QDialog):
             self.t.setItem(i, 1, celda(f["nombre"]))
             self.t.setItem(i, 2, celda(f"${f['actual']:,.2f}", DERECHA))
             self.t.setItem(i, 3, celda(f"${f['nuevo']:,.2f}", DERECHA))
+            self.t.setItem(i, 4, celda_existencia(existencias.get(f["codigo"])))
         self.t.resizeColumnsToContents()
         self.lbl.setText(f"<b>{len(cambios)}</b> precios cambiarán. Se puede deshacer después.")
 
@@ -88,7 +89,7 @@ class PaginaPrecios(QWidget):
         f.addWidget(self.chk_sin)
         raiz.addLayout(f)
 
-        self.t = tabla(["Código", "Producto", "Medida", "Precio ($)"], editable=True)
+        self.t = tabla(["Código", "Producto", "Medida", "Precio ($)", "En existencia"], editable=True)
         self.t.setColumnWidth(0, 80)
         self.t.setColumnWidth(1, 330)
         self.t.setColumnWidth(2, 90)
@@ -162,6 +163,7 @@ class PaginaPrecios(QWidget):
 
     def cargar(self) -> None:
         filas = self._filas()
+        existencias = self.app.inventario.mapa_existencias()
         self._cargando = True
         self.t.setRowCount(len(filas))
         for i, f in enumerate(filas):
@@ -169,9 +171,10 @@ class PaginaPrecios(QWidget):
             self.t.setItem(i, 1, celda(f["nombre"]))
             self.t.setItem(i, 2, celda(f["medida"]))
             self.t.setItem(i, 3, celda(dinero(f["precio"]), DERECHA, editable=True))
+            self.t.setItem(i, 4, celda_existencia(existencias.get(f["codigo"])))
             if f["precio"] <= 0:
-                for c in range(4):
-                    self.t.item(i, c).setBackground(SIN_PRECIO)
+                for c in range(5):
+                    pintar(self.t.item(i, c), "sin_precio")
         self._cargando = False
         sin = sum(1 for f in filas if f["precio"] <= 0)
         self.lbl.setText(f"{len(filas)} códigos — {sin} sin precio")
@@ -188,8 +191,12 @@ class PaginaPrecios(QWidget):
             precio = self.app.precios.get(codigo)
         self._cargando = True
         item.setText(dinero(precio))
-        for c in range(4):
-            self.t.item(item.row(), c).setBackground(SIN_PRECIO if precio <= 0 else QColor(0, 0, 0, 0))
+        self.t.setItem(item.row(), 4, celda_existencia(self.app.inventario.existencia(codigo)))      # rehace su color propio
+        for c in range(5):
+            if precio <= 0:
+                pintar(self.t.item(item.row(), c), "sin_precio")
+            elif c < 4:
+                limpiar(self.t.item(item.row(), c))
         self._cargando = False
 
     # --------------------------------------------------------------- operaciones

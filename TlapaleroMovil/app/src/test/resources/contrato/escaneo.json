@@ -1,0 +1,20 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "ok": true,
+  "tipo": "interno",
+  "texto": "0002",
+  "gtin": "",
+  "descripcion": "COB-L-TRAMO TUBO-1\"",
+  "mensaje": "",
+  "codigo": "0002",
+  "marca": "",
+  "motivo": "",
+  "antes": null,
+  "despues": 1,
+  "nuevo": true,
+  "cantidad": 1,
+  "alerta": "0002 COB-L-TRAMO TUBO-1\": por agotarse (1 de mínimo 5)",
+  "repetida": false
+ }
+}

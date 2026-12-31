@@ -5,7 +5,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
-from ..util import (DERECHA, abrir_ruta, avisar, celda, claves_marcadas, confirmar, lista_con_checks, seguro,
+from ..escaneo import codigo_desde_texto
+from ..util import (DERECHA, abrir_ruta, avisar, celda, celda_existencia, claves_marcadas, confirmar, lista_con_checks, seguro,
                     tabla)
 
 
@@ -79,7 +80,7 @@ class PaginaCotizar(QWidget):
         f.addWidget(b_mas)
         raiz.addLayout(f)
 
-        self.t = tabla(["Código", "Producto", "Cant.", "Precio", "Subtotal"], editable=True)
+        self.t = tabla(["Código", "Producto", "Cant.", "Precio", "Subtotal", "En existencia"], editable=True)
         self.t.setColumnWidth(0, 80)
         self.t.setColumnWidth(1, 330)
         self.t.itemChanged.connect(self._cantidad_editada)
@@ -122,7 +123,10 @@ class PaginaCotizar(QWidget):
         texto = self.ed_codigo.text().strip()
         if not texto:
             return
-        codigo = texto.split()[0].upper()
+        codigo = codigo_desde_texto(self, self.app, texto)
+        if codigo is None:
+            self.ed_codigo.selectAll()
+            return
         item = self.cot.agregar(codigo, self.cant.value())
         self.ed_codigo.clear()
         self.cant.setValue(1)
@@ -171,12 +175,14 @@ class PaginaCotizar(QWidget):
     def _pintar(self) -> None:
         self._cargando = True
         self.t.setRowCount(len(self.cot.items))
+        existencias = self.app.inventario.mapa_existencias()
         for i, it in enumerate(self.cot.items):
             self.t.setItem(i, 0, celda(it["codigo"]))
             self.t.setItem(i, 1, celda(it["clave_mostrar"]))
             self.t.setItem(i, 2, celda(it["cantidad"], DERECHA, editable=True))
             self.t.setItem(i, 3, celda(f"${it['precio_unitario']:,.2f}", DERECHA))
             self.t.setItem(i, 4, celda(f"${it['subtotal']:,.2f}", DERECHA))
+            self.t.setItem(i, 5, celda_existencia(existencias.get(it["codigo"])))
         self._cargando = False
         self.lbl_total.setText(f"{len(self.cot.items)} ítems — TOTAL: ${self.cot.total:,.2f}")
 

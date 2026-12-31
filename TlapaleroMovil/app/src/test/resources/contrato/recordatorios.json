@@ -1,0 +1,20 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "orden_id": 1,
+   "proveedor": "Truper Mayoreo",
+   "telefono": "5551234567",
+   "email": "",
+   "desde": "2026-12-31 02:22:22",
+   "faltantes": [
+    {
+     "codigo": "0001",
+     "descripcion": "COB-L-TRAMO TUBO-¾\"",
+     "faltan": 3
+    }
+   ],
+   "texto": "Hola Truper Mayoreo, del pedido del 2026-12-31 todavía nos falta surtir:\n- 3 × COB-L-TRAMO TUBO-¾\" (0001)\n¿Para cuándo nos lo pueden entregar? Gracias."
+  }
+ ]
+}

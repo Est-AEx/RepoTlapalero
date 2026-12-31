@@ -1,0 +1,9 @@
+{
+ "status": 200,
+ "cuerpo": [
+  {
+   "id": 1,
+   "nombre": "Truper Mayoreo"
+  }
+ ]
+}
