@@ -113,6 +113,13 @@ class PriceStore:
                 "INSERT INTO meta(clave, valor) VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
                 (clave, valor))
 
+    def version(self) -> str:
+        """Cambia cada vez que cambia algún precio (última entrada del historial + cantidad de precios)."""
+        with self._lock:
+            ult = self._con.execute("SELECT COALESCE(MAX(id), 0) FROM historial").fetchone()[0]
+            n = self._con.execute("SELECT COUNT(*) FROM precios").fetchone()[0]
+        return f"{ult}.{n}"
+
     def contar(self) -> int:
         """Cantidad de códigos con precio > 0."""
         with self._lock:

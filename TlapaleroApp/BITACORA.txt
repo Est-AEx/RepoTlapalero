@@ -1289,3 +1289,17 @@ NO PROBADO (importante)
   El programa de ESCRITORIO todavía trabaja con los datos de su propia computadora, no con los del
   servidor: su logo y sus datos del negocio se guardan en SU carpeta de datos hasta que se conecte
   al servidor (pendiente). No se probó en teléfono real ni en impresora térmica real.
+
+ENTRADA 017 · 2027-01-01 · Conexión del escritorio al servidor, paso 1: puerta única /rpc y copia de la base
+  - POST /rpc {servicio, metodo, args, kwargs, solicitud_id}: ejecuta en el servidor, con la sesión de quien llama,
+    las MISMAS operaciones del núcleo que el escritorio usa hoy de forma local (gestion, servicio_precios, inventario,
+    recepciones, codigos_externos, sat, facturacion, reposicion, clientes, proveedores, usuarios, auditoria).
+    Lista cerrada en servidor/rutas_rpc.py (PERMITIDO): nada se descubre por nombre; lo que lee o escribe archivos del
+    servidor (importar/exportar, respaldos) y el inicio de sesión quedan fuera. Permisos (app.exigir), auditoría y
+    errores (403/404/400/409) son los del núcleo. Con solicitud_id es idempotente. Desde la red privada (VPN) no se permite.
+  - GET /sync/base/version y GET /sync/base: copia de LECTURA del catálogo (configuración) y los precios, para que el
+    escritorio la guarde localmente y la vuelva a bajar cuando cambie la versión. Todo cambio se hace en el servidor.
+  - PriceStore.version() (cambia con cada precio). Pruebas: tests/test_rpc.py (22).
+NO PROBADO (importante)
+  Todavía no hay cliente: el escritorio sigue usando sus datos locales. Ventas/cotizaciones (objetos con estado),
+  importar/exportar y las imágenes irán en los pasos siguientes. Nada de esto se probó con una GUI real contra servidor.

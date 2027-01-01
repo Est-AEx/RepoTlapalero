@@ -250,6 +250,8 @@ def registrar(api, app, sesion_actual) -> None:
             raise HTTPException(403, str(e))
         except ErrorNotaRequerida as e:
             raise http_nota_requerida(e, app)
+        except KeyError as e:
+            raise HTTPException(404, f"No existe: {e.args[0] if e.args else ''}")
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -697,3 +699,6 @@ def registrar(api, app, sesion_actual) -> None:
             ok, malo, total = app.auditoria.verificar()
             return {"integra": ok, "primer_registro_alterado": malo, "registros": total}
         return correr(ctx, f)
+
+    from .rutas_rpc import registrar as _registrar_rpc
+    _registrar_rpc(api, app, sesion_actual, correr, una_vez)
