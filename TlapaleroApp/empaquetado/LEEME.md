@@ -7,6 +7,7 @@ Aquí se arma **un instalador por cada pieza**. Nada de esto instala algo en la 
 | Pieza | Qué se entrega | Se construye en | Cómo |
 |---|---|---|---|
 | Programa de escritorio (GUI + consola) | `Instalar-TlapOS-<versión>.exe` | **Windows** | `windows\construir.ps1` |
+| Programa de escritorio (GUI + consola) | `tlapos_<versión>_amd64.deb` y `.tar.gz` | **Ubuntu/Debian** | `linux/construir.sh` |
 | Servidor | `instalar-tlapos-servidor-<versión>.run` | Linux (cualquiera con `bash` y `tar`) | `servidor/construir_instalador_servidor.sh` |
 | App Android | `TlapOS-<versión>.apk` | Linux/Windows/Mac con JDK + Android SDK | `TlapaleroMovil/tools/empaquetar_apk.sh` |
 
@@ -33,6 +34,19 @@ Lo que hace el instalador cuando lo ejecutes en una caja:
 * Windows puede mostrar «SmartScreen / editor desconocido» porque el instalador no está firmado con un certificado de pago. Es normal: «Más información → Ejecutar de todos modos».
 
 Importante: este instalador es el programa **local** (cada caja con sus propios datos). Todavía **no se conecta al servidor** (fase pendiente F3').
+
+## 1b. Escritorio para Ubuntu
+
+```bash
+sudo apt install python3 python3-venv python3-pip dpkg-dev      # una sola vez
+bash TlapaleroApp/empaquetado/linux/construir.sh                # -> TlapaleroApp/dist/tlapos_1.1.0_amd64.deb  y  TlapOS-1.1.0-linux-x86_64.tar.gz
+bash TlapaleroApp/empaquetado/linux/construir.sh --con-pruebas  # corre primero las pruebas
+```
+Instalar en la computadora de destino: `sudo apt install ./tlapos_1.1.0_amd64.deb` (deja `tlapos`, `tlapos-consola`, el acceso directo y el icono). Los datos viven en `~/.local/share/TlapOS/data` y desinstalar no los borra. El `.tar.gz` es la versión portátil: descomprímelo y ejecuta `./TlapOS/TlapOS`.
+
+## 1c. Compilar TODO en la nube (sin Windows ni instalar nada)
+
+El archivo `.github/workflows/compilar.yml` arma en GitHub, de una vez: el `.exe` de Windows, el `.deb` de Ubuntu, el `.run` del servidor y el APK. En GitHub: pestaña **Actions → Compilar instaladores → Run workflow**; al terminar, los archivos aparecen en **Artifacts** al final de esa ejecución. Corre primero las pruebas y, si fallan, no construye nada. También corre solo al subir una etiqueta (`git tag v1.1.0 && git push --tags`).
 
 ## 2. Servidor (Ubuntu Server)
 

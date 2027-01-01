@@ -1,0 +1,102 @@
+# Compila TODOS los instaladores en la nube de GitHub (no necesitas Windows ni instalar nada).
+#   - Escritorio para Windows  -> Instalar-TlapOS-<versión>.exe
+#   - Escritorio para Ubuntu   -> tlapos_<versión>_amd64.deb  y  .tar.gz portátil
+#   - Servidor (Ubuntu Server) -> instalar-tlapos-servidor-<versión>.run
+#   - App Android              -> TlapOS-<versión>-prueba.apk
+# Cómo usarlo: en GitHub, pestaña «Actions» -> «Compilar instaladores» -> «Run workflow».
+# Los archivos quedan en la parte de abajo de esa ejecución, en «Artifacts» (se guardan 30 días).
+# También corre solo al subir una etiqueta de versión (git tag v1.1.0 && git push --tags).
+name: Compilar instaladores
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  pruebas:
+    name: Pruebas (Python)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Dependencias del sistema para Qt sin pantalla
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libglib2.0-0
+      - run: pip install -r TlapaleroApp/requirements-dev.txt
+      - name: Pruebas
+        working-directory: TlapaleroApp
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: python -m pytest -q -p no:cacheprovider
+
+  escritorio-windows:
+    name: Escritorio Windows (.exe)
+    needs: pruebas
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Construir instalador
+        working-directory: TlapaleroApp/empaquetado/windows
+        shell: pwsh
+        run: ./construir.ps1 -SinFotos
+      - uses: actions/upload-artifact@v4
+        with: { name: TlapOS-escritorio-windows, path: TlapaleroApp/dist/Instalar-TlapOS-*.exe, if-no-files-found: error }
+
+  escritorio-ubuntu:
+    name: Escritorio Ubuntu (.deb)
+    needs: pruebas
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: bash TlapaleroApp/empaquetado/linux/construir.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TlapOS-escritorio-ubuntu
+          path: |
+            TlapaleroApp/dist/tlapos_*.deb
+            TlapaleroApp/dist/TlapOS-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  servidor:
+    name: Servidor (.run)
+    needs: pruebas
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash TlapaleroApp/empaquetado/servidor/construir_instalador_servidor.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TlapOS-servidor
+          path: |
+            TlapaleroApp/dist/instalar-tlapos-servidor-*.run
+            TlapaleroApp/dist/instalar-tlapos-servidor-*.run.sha256
+          if-no-files-found: error
+
+  android:
+    name: App Android (.apk de prueba)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Pruebas y APK
+        working-directory: TlapaleroMovil
+        run: |
+          gradle --no-daemon -q :app:testDebugUnitTest --tests '*ApiTest*' --tests '*ContratoTest*' --tests '*TemasTest*'
+          bash tools/empaquetar_apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TlapOS-android
+          path: |
+            TlapaleroMovil/dist/TlapOS-*-prueba.apk
+            TlapaleroMovil/dist/TlapOS-*-prueba.apk.sha256
+          if-no-files-found: error

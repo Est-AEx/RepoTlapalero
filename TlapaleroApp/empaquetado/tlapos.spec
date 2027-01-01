@@ -2,12 +2,14 @@
 # Receta de PyInstaller: genera la carpeta  dist/TlapOS/  con dos programas:
 #   TlapOS.exe           interfaz gráfica (sin ventana negra)
 #   TlapOS-Consola.exe   versión de consola
-# Se ejecuta DESDE Windows (PyInstaller no hace compilación cruzada):  pyinstaller empaquetado/tlapos.spec
+# PyInstaller NO hace compilación cruzada: se ejecuta en el sistema de destino (Windows -> .exe, Ubuntu/Linux -> binarios ELF).
+#   pyinstaller empaquetado/tlapos.spec      (lo llaman windows/construir.ps1 y linux/construir.sh)
+import sys
 from pathlib import Path
 
 RAIZ = Path(SPECPATH).parent                      # .../TlapaleroApp
 EXCLUIR = ["fastapi", "uvicorn", "starlette", "httpx", "pytest", "tests", "tkinter"]
-ICONO = str(RAIZ / "empaquetado" / "icono" / "icono.ico")
+ICONO = str(RAIZ / "empaquetado" / "icono" / "icono.ico") if sys.platform == "win32" else None   # .ico solo sirve en Windows
 DATOS = [(str(RAIZ / "tlapalero" / "recursos"), "tlapalero/recursos")]
 
 a_gui = Analysis([str(RAIZ / "run_gui.py")], pathex=[str(RAIZ)], datas=DATOS, excludes=EXCLUIR)
