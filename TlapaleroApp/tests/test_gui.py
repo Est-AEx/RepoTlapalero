@@ -813,3 +813,30 @@ def test_ingreso_libre_y_codigo_invalido(ventana, qt, app, monkeypatch):
     ti.leer()
     ti.confirmar_ingreso()
     assert app.inventario.existencia("0000") == 1 and app.recepciones.log()[0]["tipo"] == "sin_pedido"
+
+
+def test_nombre_y_logo_del_negocio_solo_los_edita_el_root(ventana, qt, app):
+    import io
+    from PIL import Image
+    from tests.test_usuarios import CLAVE, con_usuarios
+    from tlapalero.core.usuarios import ErrorAuth
+    assert ventana.lbl_logo.isHidden()                                  # sin logo no ocupa lugar
+    con_usuarios(app)
+    app.usuarios.logout()
+    app.usuarios.login("dueno", CLAVE)
+    buf = io.BytesIO()
+    Image.new("RGBA", (200, 80), (10, 120, 200, 255)).save(buf, "PNG")
+    app.marca.guardar_logo(buf.getvalue())
+    ventana.aplicar_apariencia()
+    assert not ventana.lbl_logo.isHidden() and not ventana.lbl_logo.pixmap().isNull()
+    ventas = ventana.pag["Ventas"]
+    assert ventas.b_neg.isEnabled()
+    app.usuarios.logout()
+    app.usuarios.login("ana", "ana-clave-nueva")
+    ventana.actualizar_sesion()
+    assert not ventas.b_neg.isEnabled()
+    with pytest.raises(ErrorAuth):
+        app.marca.quitar_logo()
+    with pytest.raises(ErrorAuth):
+        app.ventas.guardar_datos_negocio(nombre="Robado")
+    assert not ventana.lbl_logo.isHidden()                              # ana sí ve el logo

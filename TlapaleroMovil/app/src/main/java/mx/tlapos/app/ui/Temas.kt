@@ -46,6 +46,21 @@ object Temas {
             Color(0xFFFFFFFF), Color(0xFFFFD400), Color(0xFF000000), Color(0xFFFFD400), Color(0xFF000000),
             Color(0xFFFF6B6B), Color(0xFFFFD400), Color(0xFF4DFF88), Color(0xFFFF6B6B), Color(0xFFD0D0D0),
             mapOf("agotado" to Par(Color(0xFF8A0000), Color(0xFFFFFFFF)), "bajo" to Par(Color(0xFFFFD400), Color(0xFF000000)), "aviso" to Par(Color(0xFFFFD400), Color(0xFF000000)), "ok" to Par(Color(0xFF006B2B), Color(0xFFFFFFFF)), "info" to Par(Color(0xFF0050C8), Color(0xFFFFFFFF)), "error" to Par(Color(0xFFB00000), Color(0xFFFFFFFF)), "sin_precio" to Par(Color(0xFFB00000), Color(0xFFFFFFFF)), "media" to Par(Color(0xFFFFD400), Color(0xFF000000)), "baja" to Par(Color(0xFFFF8A00), Color(0xFF000000)))),
+        TemaTlap("oceano", "Océano (azul-verde claro)", false,
+            Color(0xFFE9F3F6), Color(0xFFFBFEFF), Color(0xFFDDEDF2), Color(0xFFCFE4EB), Color(0xFF10262E), Color(0xFF42606B),
+            Color(0xFFB7D0D9), Color(0xFF0B6B86), Color(0xFFFFFFFF), Color(0xFF0B6B86), Color(0xFFFFFFFF),
+            Color(0xFFA3001A), Color(0xFF7A4A00), Color(0xFF0F6B2F), Color(0xFFA3001A), Color(0xFF4F6670),
+            mapOf("agotado" to Par(Color(0xFFFBD3D6), Color(0xFF650D17)), "bajo" to Par(Color(0xFFFFEEB0), Color(0xFF4F3B00)), "aviso" to Par(Color(0xFFFFE8A8), Color(0xFF4F3B00)), "ok" to Par(Color(0xFFCFEED8), Color(0xFF0D4220)), "info" to Par(Color(0xFFD3E6FB), Color(0xFF0B2A52)), "error" to Par(Color(0xFFF7C6C6), Color(0xFF600B0B)), "sin_precio" to Par(Color(0xFFFFE2DC), Color(0xFF6A1B0C)), "media" to Par(Color(0xFFFFF3C4), Color(0xFF4F3B00)), "baja" to Par(Color(0xFFFCD5CD), Color(0xFF651C10)))),
+        TemaTlap("atardecer", "Atardecer (morado oscuro)", true,
+            Color(0xFF17121F), Color(0xFF1F1829), Color(0xFF281F35), Color(0xFF30253F), Color(0xFFEEE8F7), Color(0xFFB8AACB),
+            Color(0xFF45385B), Color(0xFF7C3AED), Color(0xFFFFFFFF), Color(0xFF7C3AED), Color(0xFFFFFFFF),
+            Color(0xFFFF8A95), Color(0xFFFFC65A), Color(0xFF5EE08A), Color(0xFFFF7B8A), Color(0xFFA99BBD),
+            mapOf("agotado" to Par(Color(0xFF5B1B21), Color(0xFFFFD4D8)), "bajo" to Par(Color(0xFF574410), Color(0xFFFFEAAE)), "aviso" to Par(Color(0xFF574410), Color(0xFFFFEAAE)), "ok" to Par(Color(0xFF1B4A2A), Color(0xFFD2F4DC)), "info" to Par(Color(0xFF1C3B5E), Color(0xFFD4E6FF)), "error" to Par(Color(0xFF661A1A), Color(0xFFFFDEDE)), "sin_precio" to Par(Color(0xFF5B1F1A), Color(0xFFFFD9D2)), "media" to Par(Color(0xFF4C4113), Color(0xFFFFF0B5)), "baja" to Par(Color(0xFF5A271F), Color(0xFFFFD8CF)))),
+        TemaTlap("arena", "Arena (beige suave)", false,
+            Color(0xFFF4EFE3), Color(0xFFFFFDF6), Color(0xFFECE5D2), Color(0xFFE0D7BF), Color(0xFF2A2618), Color(0xFF5C563F),
+            Color(0xFFCFC5A8), Color(0xFF5B6B1F), Color(0xFFFFFFFF), Color(0xFF5B6B1F), Color(0xFFFFFFFF),
+            Color(0xFFA3001A), Color(0xFF7A4A00), Color(0xFF0F6B2F), Color(0xFFA3001A), Color(0xFF5E5A44),
+            mapOf("agotado" to Par(Color(0xFFFBD3D6), Color(0xFF650D17)), "bajo" to Par(Color(0xFFFFEEB0), Color(0xFF4F3B00)), "aviso" to Par(Color(0xFFFFE8A8), Color(0xFF4F3B00)), "ok" to Par(Color(0xFFCFEED8), Color(0xFF0D4220)), "info" to Par(Color(0xFFD3E6FB), Color(0xFF0B2A52)), "error" to Par(Color(0xFFF7C6C6), Color(0xFF600B0B)), "sin_precio" to Par(Color(0xFFFFE2DC), Color(0xFF6A1B0C)), "media" to Par(Color(0xFFFFF3C4), Color(0xFF4F3B00)), "baja" to Par(Color(0xFFFCD5CD), Color(0xFF651C10)))),
     )
     fun porClave(k: String?): TemaTlap = todos.firstOrNull { it.clave == k } ?: todos[0]
 }

@@ -265,6 +265,8 @@ data class Negocio(
     val nombre: String = "", val direccion: String = "", val telefono: String = "", val rfc: String = "", val cp: String = "",
     @SerialName("iva_tasa") val ivaTasa: Double = 0.16, @SerialName("descuento_efectivo") val descuentoEfectivo: Double = 0.08,
     @SerialName("ticket_ancho") val ticketAncho: Int = 80, @SerialName("nombre_programa") val nombrePrograma: String = "TlapOS",
+    /** Huella del logo que subió el root ("" = sin logo). Cambia cuando suben otro: la app vuelve a bajarlo. */
+    @SerialName("logo_version") val logoVersion: String = "",
 )
 
 @Serializable

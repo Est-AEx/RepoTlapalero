@@ -9,6 +9,7 @@
   "iva_tasa": 0.16,
   "descuento_efectivo": 0.08,
   "ticket_ancho": 80,
-  "nombre_programa": "TlapOS"
+  "nombre_programa": "TlapOS",
+  "logo_version": ""
  }
 }

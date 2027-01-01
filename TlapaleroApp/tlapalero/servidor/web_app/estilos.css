@@ -5,6 +5,7 @@ html, body { margin:0; padding:0; background:var(--fondo); color:var(--texto); f
 header { position:sticky; top:0; z-index:5; background:var(--marca); padding:calc(env(safe-area-inset-top) + 10px) 14px 10px; display:flex; align-items:center; gap:8px; font-weight:700; }
 header .pto { width:10px; height:10px; border-radius:50%; background:var(--ok); margin-left:auto; }
 header .pto.off { background:var(--mal); }
+header img.logo { height:28px; max-width:80px; object-fit:contain; border-radius:4px; }
 header small { font-weight:500; opacity:.8; }
 main { flex:1; padding:12px 12px 90px; max-width:720px; width:100%; margin:0 auto; }
 nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--linea); display:flex; padding-bottom:env(safe-area-inset-bottom); z-index:6; }

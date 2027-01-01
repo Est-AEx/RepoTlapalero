@@ -1,6 +1,7 @@
 """Ventana principal: barra lateral + páginas + deshacer global."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QApplication, QFrame, QScrollArea, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -48,9 +49,13 @@ class VentanaPrincipal(QMainWindow):
         izq.setObjectName("panelIzq")
         lv = QVBoxLayout(izq)
         lv.setContentsMargins(0, 0, 0, 0)
+        self.lbl_logo = QLabel()                      # logo del negocio (lo sube el root); oculto si no hay
+        self.lbl_logo.setAlignment(Qt.AlignCenter)
+        lv.addWidget(self.lbl_logo)
         self.lbl_titulo = QLabel(f"  {app.nombre_programa}")
         self.lbl_titulo.setObjectName("tituloApp")
         lv.addWidget(self.lbl_titulo)
+        self.pintar_logo()
         self.barra = QListWidget()
         self.barra.setObjectName("barra")
         lv.addWidget(self.barra, 1)
@@ -110,10 +115,25 @@ class VentanaPrincipal(QMainWindow):
                                 f"{'  ⚠ contraseña provisional: cámbiala' if s and s.clave_provisional else ''}   ")
         self.lbl_sesion.setStyleSheet(f"color:{apariencia.tema_actual().texto_aviso};font-weight:bold;"
                                       if s and s.clave_provisional else "")
+        for p in self.pag.values():
+            if hasattr(p, "actualizar_permisos"):
+                p.actualizar_permisos()
         ver_audit = (not u.requiere_login) or bool(s and s.es_root)
         for i in range(self.barra.count()):
             if self.barra.item(i).text() == "Auditoría":
                 self.barra.item(i).setHidden(not ver_audit)
+
+    def pintar_logo(self) -> None:
+        """Logo del negocio arriba del nombre; si no hay logo (o no se puede leer) no ocupa lugar."""
+        from PySide6.QtGui import QPixmap
+        ruta = self.app.logo()
+        pm = QPixmap(ruta) if ruta else QPixmap()
+        if pm.isNull():
+            self.lbl_logo.clear()
+            self.lbl_logo.setVisible(False)
+            return
+        self.lbl_logo.setPixmap(pm.scaled(170, 70, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.lbl_logo.setVisible(True)
 
     def aplicar_apariencia(self) -> None:
         """Vuelve a aplicar tema, letra, márgenes y nombre del programa (tras cambiarlos en Configuración)."""
@@ -121,6 +141,7 @@ class VentanaPrincipal(QMainWindow):
         nombre = self.app.nombre_programa
         self.setWindowTitle(f"{nombre} — Catálogo")
         self.lbl_titulo.setText(f"  {nombre}")
+        self.pintar_logo()
         for p in self.pag.values():
             apariencia.aplicar_margen(p)
         self.actualizar_sesion()

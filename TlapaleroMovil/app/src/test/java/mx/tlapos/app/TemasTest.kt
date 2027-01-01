@@ -11,7 +11,7 @@ class TemasTest {
     private fun lum(c: Color): Double { fun f(x: Float): Double { val v = x.toDouble(); return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4) }; return 0.2126 * f(c.red) + 0.7152 * f(c.green) + 0.0722 * f(c.blue) }
     private fun contraste(a: Color, b: Color): Double { val x = lum(a); val y = lum(b); return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05) }
 
-    @Test fun hayLosSeisTemas() { assertEquals(6, Temas.todos.size); assertTrue(Temas.todos.any { it.oscuro }); assertEquals(Temas.todos[0], Temas.porClave("no-existe")) }
+    @Test fun hayLosNueveTemas() { assertEquals(9, Temas.todos.size); assertTrue(Temas.todos.any { it.oscuro }); assertEquals(Temas.todos[0], Temas.porClave("no-existe")) }
 
     @Test fun todoTextoSeLeeEnCualquierTema() {
         for (t in Temas.todos) {

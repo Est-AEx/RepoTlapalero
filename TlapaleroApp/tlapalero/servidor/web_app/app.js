@@ -115,7 +115,7 @@
   }
 
   // ---------------------------------------------------------------- sesión
-  function cerrarLocal() { E.token = null; E.yo = null; guardar("tlapos_token", null); pintar(); }
+  function cerrarLocal() { E.token = null; E.yo = null; E.marca = undefined; E.logoVersion = null; guardar("tlapos_token", null); pintar(); }
   async function salir() {
     try { await api("DELETE", "/sesion"); } catch (e) { /* ya vencida */ }
     E.carrito = []; cerrarLocal();
@@ -385,15 +385,32 @@
   }
   function irA(p) { E.pestana = p; if (p === "inventario") cargarInventario(); if (p === "stock") cargarSugerencias(); pintar(); }
 
+  // Nombre y logo del negocio: los define el root en el servidor; aquí solo se ven (el logo se baja con el token y se guarda como blob).
+  async function cargarMarca() {
+    try {
+      const n = await api("GET", "/negocio");
+      E.marca = { programa: n.nombre_programa || "TlapOS", negocio: n.nombre || "", version: n.logo_version || "" };
+      if (E.logoVersion === E.marca.version) return;
+      if (E.logoUrl) { URL.revokeObjectURL(E.logoUrl); E.logoUrl = null; }
+      E.logoVersion = E.marca.version;
+      if (E.marca.version) {
+        const r = await fetch("/negocio/logo", { headers: { Authorization: "Bearer " + E.token } });
+        if (r.ok) E.logoUrl = URL.createObjectURL(await r.blob());
+      }
+      pintar();
+    } catch (e) { /* sin marca: se queda «TlapOS» */ }
+  }
+
   async function pintar() {
     raiz.replaceChildren();
     if (!E.token || !E.yo) { raiz.append(pantallaLogin()); return; }
     if (E.yo.debe_cambiar_clave || E.yo.clave_provisional) { raiz.append(pantallaCambiarClave()); return; }
     const tab = (id, texto) => h("button", { class: E.pestana === id ? "act" : "", onclick: () => irA(id) }, texto);
-    raiz.append(h("header", {}, "TlapOS", h("small", {}, E.yo.usuario), h("span", { class: "pto" + (E.enLinea ? "" : " off") })),
+    raiz.append(h("header", {}, E.logoUrl ? h("img", { class: "logo", src: E.logoUrl, alt: "Logo del negocio" }) : null, (E.marca && E.marca.programa) || "TlapOS", h("small", {}, E.yo.usuario), h("span", { class: "pto" + (E.enLinea ? "" : " off") })),
       E.yo.origen === "remoto" ? h("div", { class: "banner info" }, "Red privada: solo cotizar y mover inventario") : null,
       h("main", {}), h("nav", {}, tab("buscar", "🔎 Buscar"), tab("inventario", "📦 Inventario"), tab("stock", "📈 Stock"), tab("cuenta", "👤 Cuenta")));
     pintarCuerpo();
+    if (E.marca === undefined) { E.marca = null; cargarMarca(); }
   }
 
   (async function iniciar() { await recuperar(); await pintar(); if (E.token && E.pestana === "inventario") cargarInventario(); })();

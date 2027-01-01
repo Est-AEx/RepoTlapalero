@@ -82,6 +82,7 @@ class PaginaVentas(QWidget):
         cab.addStretch(1)
         b_neg = QPushButton("Datos del negocio…")
         b_neg.clicked.connect(self.datos_negocio)
+        self.b_neg = b_neg
         cab.addWidget(b_neg)
         raiz.addLayout(cab)
         self.tabs = QTabWidget()
@@ -198,7 +199,13 @@ class PaginaVentas(QWidget):
             id_ = self.app.clientes.crear(**d.datos())
             self._llenar_clientes(id_)
 
+    def actualizar_permisos(self) -> None:
+        puede = self.app.puede_configurar_negocio
+        self.b_neg.setEnabled(puede)
+        self.b_neg.setToolTip("" if puede else "Solo el root cambia los datos del negocio y el descuento")
+
     def refrescar(self) -> None:
+        self.actualizar_permisos()
         self._completer()
         self._llenar_clientes()
         for it in self.cot.items:           # los precios pueden haber cambiado

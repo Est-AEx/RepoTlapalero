@@ -1,6 +1,7 @@
 package mx.tlapos.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -219,5 +220,13 @@ fun BuscadorProducto(vm: AppVM, alElegir: (Coincidencia) -> Unit, modifier: Modi
                 HorizontalDivider()
             }
         }
+    }
+}
+
+/** Logo del negocio (si el root subió uno) junto al nombre del programa: va en la barra superior. */
+@Composable fun MarcaNegocio(vm: AppVM, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        vm.logo?.let { Image(it, "Logo del negocio", Modifier.height(30.dp).widthIn(max = 72.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+        Text(vm.negocio.nombrePrograma.ifBlank { "TlapOS" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -42,6 +42,21 @@ class ApiTest {
         assertFalse(JsonTlap.parseToJsonElement(srv.takeRequest().body.readUtf8()).jsonObject.containsKey("codigos"))
     }
 
+    @Test fun logoDelNegocioSeSubeBajaYQuita() = runBlocking {
+        ok("""{"nombre":"Lupita","logo_version":"abc123def456"}""")
+        assertEquals("abc123def456", api.subirLogo(byteArrayOf(1, 2, 3)).logoVersion)
+        val r = srv.takeRequest()
+        assertEquals("PUT", r.method); assertEquals("/negocio/logo", r.path)
+        assertTrue(JsonTlap.parseToJsonElement(r.body.readUtf8()).jsonObject["imagen_base64"]!!.jsonPrimitive.content.isNotEmpty())
+        srv.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "image/png").setBody(okio.Buffer().write(byteArrayOf(9, 8, 7))))
+        assertArrayEquals(byteArrayOf(9, 8, 7), api.logoNegocio())
+        assertEquals("GET", srv.takeRequest().method)
+        ok("""{"nombre":"Lupita","logo_version":""}""")
+        assertEquals("", api.quitarLogo().logoVersion); assertEquals("DELETE", srv.takeRequest().method)
+        srv.enqueue(MockResponse().setResponseCode(403).setBody("""{"detail":"Solo el root puede hacerlo"}"""))
+        assertEquals(403, (runCatching { api.subirLogo(byteArrayOf(1)) }.exceptionOrNull() as ApiError).status)
+    }
+
     @Test fun errorDeNegocioTraeElMensajeEnEspanol() = runBlocking {
         srv.enqueue(MockResponse().setResponseCode(400).setBody("""{"detail":"Sin existencia suficiente de 0000"}"""))
         val e = runCatching { api.alertas() }.exceptionOrNull() as ApiError

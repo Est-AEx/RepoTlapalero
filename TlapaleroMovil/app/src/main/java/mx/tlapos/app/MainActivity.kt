@@ -109,7 +109,7 @@ private fun Raiz(vm: AppVM, expandido: Boolean) {
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(title = { Text(if (masAbierto) "Más" else seccion.titulo, fontWeight = FontWeight.SemiBold) },
-                actions = { Text(vm.negocio.nombrePrograma.ifBlank { "TlapOS" }, Modifier.padding(end = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                actions = { MarcaNegocio(vm, Modifier.padding(end = 12.dp)) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh))
         },
         bottomBar = {

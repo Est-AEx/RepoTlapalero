@@ -11,9 +11,11 @@ No es un comprobante fiscal.
 """
 from __future__ import annotations
 
+import os
 import textwrap
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
@@ -104,16 +106,49 @@ def lineas_ticket(venta, negocio: dict, ancho_mm: int = 80) -> list[Linea]:
     return out
 
 
-def generar_ticket(venta, ruta: str, negocio: dict, ancho_mm: int = 80, formato: str = "pdf") -> str:
+ALTO_LOGO_MM = {58: 16.0, 80: 22.0}          # alto máximo del logo arriba del ticket
+
+
+def _medidas_logo(logo: Optional[str], ancho_mm: int) -> Optional[tuple[float, float]]:
+    """(ancho, alto) en puntos con que cabe el logo arriba del ticket, o ``None`` si no hay logo utilizable."""
+    if not logo or not os.path.exists(logo):
+        return None
+    try:
+        from PIL import Image
+        with Image.open(logo) as im:
+            w, h = im.size
+    except Exception:  # noqa: BLE001 - un logo dañado no debe impedir el ticket
+        return None
+    if not w or not h:
+        return None
+    alto = ALTO_LOGO_MM[ancho_mm] * mm
+    ancho = alto * w / h
+    tope = (ancho_mm - 8) * mm
+    if ancho > tope:
+        ancho, alto = tope, tope * h / w
+    return ancho, alto
+
+
+def generar_ticket(venta, ruta: str, negocio: dict, ancho_mm: int = 80, formato: str = "pdf", logo: Optional[str] = None) -> str:
+    """``logo``: imagen que se pone HASTA ARRIBA del PDF. El ``.txt`` es texto puro para la impresora y no lleva imagen."""
     lineas = lineas_ticket(venta, negocio, ancho_mm)
     Path(ruta).parent.mkdir(parents=True, exist_ok=True)
     if formato == "txt":
         Path(ruta).write_text("\n".join(t for t, _ in lineas) + "\n", encoding="utf-8")
         return ruta
     ancho = ancho_mm * mm
-    alto = len(lineas) * INTERLINEADO + 2 * MARGEN
+    medidas = _medidas_logo(logo, ancho_mm)
+    extra = (medidas[1] + 2 * mm) if medidas else 0.0
+    alto = len(lineas) * INTERLINEADO + 2 * MARGEN + extra
     pdf = canvas.Canvas(ruta, pagesize=(ancho, alto))
     y = alto - MARGEN - TAM
+    if medidas:
+        try:
+            pdf.drawImage(logo, (ancho - medidas[0]) / 2, alto - MARGEN - medidas[1] + TAM * 0.6, width=medidas[0], height=medidas[1],
+                          mask="auto")
+            y -= extra
+        except Exception:  # noqa: BLE001
+            y -= extra                                      # no se pudo dibujar: el espacio queda en blanco, el ticket sale igual
     for texto, negrita in lineas:
         pdf.setFont(FUENTE_NEGRITA if negrita else FUENTE, TAM)
         pdf.drawString(MARGEN, y, texto)

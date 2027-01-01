@@ -2,6 +2,8 @@ package mx.tlapos.app
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -98,7 +100,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     private suspend fun entrarConSesion(s: SesionInfo) {
         sesion = s
-        try { negocio = api.negocio() } catch (_: Exception) {}
+        try { aplicarNegocio(api.negocio()) } catch (_: Exception) {}
         iniciarEventos()
     }
 
@@ -107,13 +109,28 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     suspend fun salir() { api.salir(); cerrarLocal(null) }
 
     private suspend fun cerrarLocal(aviso: String?) {
-        detenerEventos(); api.token = null; sesion = null; store.guardarSesion(null, "")
+        detenerEventos(); api.token = null; sesion = null; logo = null; logoVersionCargada = "?"; store.guardarSesion(null, "")
         aviso?.let { avisar(it) }
     }
 
     suspend fun elegirTema(clave: String) { tema = Temas.porClave(clave); store.guardarTema(clave) }
 
-    fun recargarNegocio() { viewModelScope.launch { try { negocio = api.negocio() } catch (_: Exception) {} } }
+    fun recargarNegocio() { viewModelScope.launch { try { aplicarNegocio(api.negocio()) } catch (_: Exception) {} } }
+
+    /** Logo del negocio (lo sube el root, vive en el servidor). ``null`` = no hay o no se pudo bajar. */
+    var logo by mutableStateOf<ImageBitmap?>(null)
+    private var logoVersionCargada = "?"
+
+    /** Guarda los datos del negocio y, si el logo cambió en el servidor, lo vuelve a bajar. */
+    suspend fun aplicarNegocio(n: Negocio) {
+        negocio = n
+        if (n.logoVersion == logoVersionCargada) return
+        logo = if (n.logoVersion.isEmpty()) null else try {
+            val b = api.logoNegocio()
+            android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
+        } catch (_: Exception) { null }
+        logoVersionCargada = if (n.logoVersion.isEmpty() || logo != null) n.logoVersion else "?"
+    }
 
     // ------------------------------------------------------------------ eventos en tiempo real
     private fun iniciarEventos() {

@@ -89,6 +89,8 @@ class Aplicacion:
         from .core.codigos_externos import CodigosExternos
         from .core.preferencias import Preferencias
         self.codigos_externos = CodigosExternos(self)
+        from .core.marca import ServicioMarca
+        self.marca = ServicioMarca(self)
         self.prefs = Preferencias(self.rutas.datos / "preferencias.json")      # apariencia de ESTA computadora
         from .core.auditoria import Auditoria, instrumentar
         from .core.usuarios import ServicioUsuarios
@@ -118,6 +120,13 @@ class Aplicacion:
     def nombre_programa(self) -> str:
         """Nombre que se muestra en ventanas y consola (editable en Configuración; por defecto «TlapOS»)."""
         return self.negocio.get_meta("nombre_programa", "TlapOS")
+
+    @property
+    def puede_configurar_negocio(self) -> bool:
+        """¿Esta sesión puede cambiar nombre, datos, descuento y logo del negocio? Solo el root (o nadie si no hay usuarios)."""
+        if not self.usuarios.requiere_login:
+            return True
+        return bool(self.sesion and self.sesion.es_root)
 
     # ----------------------------------------------------------------- sesión
     @property
@@ -252,8 +261,5 @@ class Aplicacion:
         return Cotizacion(self.catalogo, material=material)
 
     def logo(self) -> Optional[str]:
-        for raiz in reversed(self.rutas.raices_imagenes):
-            p = raiz / "tlapalogo.png"
-            if p.exists():
-                return str(p)
-        return None
+        """Ruta del logo del negocio (subido por el root) o ``None``."""
+        return self.marca.ruta_logo()

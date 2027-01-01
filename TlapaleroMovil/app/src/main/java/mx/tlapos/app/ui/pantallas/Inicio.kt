@@ -1,5 +1,6 @@
 package mx.tlapos.app.ui.pantallas
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +28,10 @@ fun PantallaInicio(vm: AppVM, ir: (Seccion) -> Unit) {
     val alertas = cargar(vm) { it.alertas() }
     val recordatorios = cargar(vm) { it.recordatorios() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(vm.negocio.nombre.ifBlank { "Mi negocio" }, style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            vm.logo?.let { Image(it, "Logo del negocio", Modifier.height(44.dp).widthIn(max = 120.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+            Text(vm.negocio.nombre.ifBlank { "Mi negocio" }, style = MaterialTheme.typography.titleLarge)
+        }
         Text("Sesión: ${vm.sesion?.usuario} (${vm.sesion?.rol})", color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         // Lo que más se usa: llegada de mercancía

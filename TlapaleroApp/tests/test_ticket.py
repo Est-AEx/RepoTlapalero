@@ -67,3 +67,24 @@ def test_ancho_invalido(app):
         app.ventas.ticket(v.folio, 70)
     with pytest.raises(ValueError):
         app.ventas.guardar_datos_negocio(ticket_ancho=70)
+
+
+@pytest.mark.parametrize("ancho", [58, 80])
+def test_el_logo_sale_hasta_arriba_del_ticket_pdf_y_sin_logo_no_cambia(app, tmp_path, ancho):
+    import io
+    from PIL import Image
+    v = _venta(app)
+    sin = pymupdf.open(app.ventas.ticket(v.folio, ancho, "pdf", tmp_path / "sin.pdf"))[0]
+    assert not sin.get_images()
+    b = io.BytesIO()
+    Image.new("RGBA", (400, 160), (200, 30, 30, 255)).save(b, "PNG")
+    app.marca.guardar_logo(b.getvalue())
+    con = pymupdf.open(app.ventas.ticket(v.folio, ancho, "pdf", tmp_path / "con.pdf"))[0]
+    imgs = con.get_images()
+    assert len(imgs) == 1
+    r = con.get_image_rects(imgs[0][0])[0]
+    primer_texto = min(bl[1] for bl in con.get_text("blocks"))
+    assert r.y1 <= primer_texto + 3 and r.x0 >= 0 and r.x1 <= con.rect.width      # el logo queda arriba del texto, dentro del rollo
+    assert con.rect.height > sin.rect.height
+    txt = app.ventas.ticket(v.folio, ancho, "txt", tmp_path / "t.txt")             # el .txt es texto puro: no lleva imagen
+    assert open(txt, encoding="utf-8").read().startswith(lineas_ticket(v, app.ventas.datos_negocio(), ancho)[0][0][:10])

@@ -1262,3 +1262,30 @@ NO PROBADO (importante)
   mínimos de datos) son valores razonables, no ajustados. Revisa las primeras sugerencias a ojo
   antes de aceptar en bloque. La pantalla de Android no se vio en un teléfono. No hay
   estacionalidad (requiere más de un año de historial).
+
+ENTRADA 016 · 2027-01-01 · Fase 1: datos del negocio y logo solo del root; logo en pantallas y tickets; 3 temas nuevos
+  - Nombre del programa, nombre/dirección/teléfono/RFC/CP del negocio, IVA, descuento en efectivo
+    y ancho de ticket ahora SOLO los cambia el root (guardar_datos_negocio queda auditado con
+    root=True: vale igual para la API, la consola y el escritorio). Los demás usuarios los ven.
+    Escritorio: botón «Datos del negocio…» y campos de nombre/logo se desactivan para no-root.
+    Android: la tarjeta «Negocio» es de solo lectura si no eres root.
+  - Logo del negocio (tlapalero/core/marca.py, app.marca): una imagen que sube el root; el servidor
+    la valida de verdad con Pillow, la normaliza a PNG (lado máximo 600 px) y la guarda en
+    <datos>/negocio/logo.png. GET /negocio/logo (cualquier sesión), PUT /negocio/logo
+    (root; JSON {imagen_base64}) y DELETE /negocio/logo (root). GET /negocio trae logo_version
+    (huella corta; '' = sin logo) para que las apps sepan cuándo volver a bajarlo. Auditado
+    como negocio.logo / negocio.logo_quitar. Si no hay logo propio se usa tlapalogo.png de las
+    carpetas de imágenes (compatibilidad).
+  - El logo sale centrado HASTA ARRIBA del ticket en PDF (58 y 80 mm) y en la nota carta; el
+    ticket .txt es texto puro y NO lleva imagen. Se ve junto al nombre en escritorio (panel
+    izquierdo), Android (barra superior, Inicio y Ajustes) y web app (encabezado).
+  - 3 temas nuevos (oceano, atardecer, arena; ahora 9) con contraste AA verificado; Temas.kt se
+    regenera con tools/generar_temas.py. Cada quien elige su tema (por computadora/dispositivo).
+PROBADO
+  tests/test_marca.py (4), test_ticket (PDF con logo: arriba del texto, dentro del rollo, sin
+  logo no cambia), test_gui (permisos + logo), temas (contraste) y Android ApiTest/Temas/Contrato.
+  Vista del ticket de 80 mm renderizada y revisada.
+NO PROBADO (importante)
+  El programa de ESCRITORIO todavía trabaja con los datos de su propia computadora, no con los del
+  servidor: su logo y sus datos del negocio se guardan en SU carpeta de datos hasta que se conecte
+  al servidor (pendiente). No se probó en teléfono real ni en impresora térmica real.

@@ -190,7 +190,7 @@ INSTRUMENTADOS: dict[str, dict[str, tuple[str, str, dict]]] = {
         "cancelar": ("ventas.cancelar", "venta", dict(
             root=lambda a, k: bool(k.get("forzar")), eid=lambda a, k, r=None: f"{int(a[0]):06d}",
             detalle=lambda a, k, r: (f"FORZADA: " if k.get("forzar") else "") + (a[1] if len(a) > 1 else k.get("motivo", "")))),
-        "guardar_datos_negocio": ("negocio.datos", "negocio", dict(eid=lambda a, k, r=None: "datos",
+        "guardar_datos_negocio": ("negocio.datos", "negocio", dict(root=True, eid=lambda a, k, r=None: "datos",
                                                                     despues=lambda s, a, k, r: s.datos_negocio())),
     },
     "facturacion": {
@@ -253,6 +253,10 @@ INSTRUMENTADOS["codigos_externos"] = {
                                                                       si=lambda a, k, r: not r.simulado, detalle=lambda a, k, r: r.texto)),
     "exportar": ("codigos_externos.exportar", "codigo_externo", dict(eid=lambda a, k, r=None: Path(str(a[0])).name,
                                                                       detalle=lambda a, k, r: f"{r} registro(s)")),
+}
+INSTRUMENTADOS["marca"] = {
+    "guardar_logo": ("negocio.logo", "negocio", dict(root=True, eid=lambda a, k, r=None: "logo", detalle=lambda a, k, r: f"logo nuevo ({r})")),
+    "quitar_logo": ("negocio.logo_quitar", "negocio", dict(root=True, eid=lambda a, k, r=None: "logo", si=lambda a, k, r: bool(r))),
 }
 INSTRUMENTADOS["__app__"] = {
     "restaurar_respaldo": ("config.restaurar_respaldo", "config", dict(root=True, eid=lambda a, k, r=None: Path(str(a[0])).name)),

@@ -7,6 +7,7 @@ reintenta con el MISMO id, se devuelve la respuesta guardada en vez de ejecutar 
 """
 from __future__ import annotations
 
+import base64
 import dataclasses
 import json
 import tempfile
@@ -162,6 +163,10 @@ class NegocioIn(BaseModel):
     ticket_ancho: Optional[int] = None
     descuento_efectivo: Optional[float] = None
     nombre_programa: Optional[str] = None
+
+
+class LogoIn(BaseModel):
+    imagen_base64: str
 
 
 class UsuarioIn(BaseModel):
@@ -637,6 +642,28 @@ def registrar(api, app, sesion_actual) -> None:
     @api.get("/negocio")
     def negocio(ctx=Depends(sesion_actual)):
         return correr(ctx, app.ventas.datos_negocio)
+
+    @api.get("/negocio/logo")
+    def negocio_logo(ctx=Depends(sesion_actual)):
+        """Logo del negocio (PNG). Lo ven todos los usuarios; 404 si el root no ha subido ninguno."""
+        datos = app.marca.logo_bytes()
+        if datos is None:
+            raise HTTPException(404, "El negocio no tiene logo")
+        return Response(datos, media_type="image/png", headers={"Cache-Control": "private, max-age=0, must-revalidate",
+                                                                "ETag": f'"{app.marca.version()}"'})
+
+    @api.put("/negocio/logo")
+    def negocio_logo_subir(d: LogoIn, ctx=Depends(sesion_actual)):
+        """Solo el root. La imagen va en base64 (JSON) y se normaliza a PNG en el servidor."""
+        try:
+            crudo = base64.b64decode(d.imagen_base64, validate=False)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "La imagen no está en base64 válido")
+        return correr(ctx, lambda: (app.marca.guardar_logo(crudo), app.ventas.datos_negocio())[1])
+
+    @api.delete("/negocio/logo")
+    def negocio_logo_quitar(ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: (app.marca.quitar_logo(), app.ventas.datos_negocio())[1])
 
     @api.put("/negocio")
     def negocio_guardar(d: NegocioIn, ctx=Depends(sesion_actual)):

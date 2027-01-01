@@ -110,6 +110,21 @@ TEMAS: dict[str, Tema] = {t.clave: t for t in (
          seleccion="#ffd400", seleccion_texto="#000000", barra="#000000", barra_texto="#ffffff", barra_activo="#ffd400",
          barra_activo_texto="#000000", barra_resalte="#ffd400", barra_boton="#303030", texto_error="#ff6b6b", texto_aviso="#ffd400",
          stock_si="#4dff88", stock_no="#ff6b6b", stock_nd="#d0d0d0", roles=_ROLES_CONTRASTE),
+    Tema("oceano", "Océano (azul-verde claro)", False, fondo="#e9f3f6", superficie="#fbfeff", superficie_alt="#ddedf2",
+         encabezado="#cfe4eb", texto="#10262e", texto_suave="#42606b", borde="#b7d0d9", acento="#0b6b86", acento_texto="#ffffff",
+         seleccion="#0b6b86", seleccion_texto="#ffffff", barra="#0d3442", barra_texto="#dcedf2", barra_activo="#17566b",
+         barra_activo_texto="#ffffff", barra_resalte="#5eead4", barra_boton="#245e72", texto_error="#a3001a", texto_aviso="#7a4a00",
+         stock_si="#0f6b2f", stock_no="#a3001a", stock_nd="#4f6670", roles=_ROLES_CLARO),
+    Tema("atardecer", "Atardecer (morado oscuro)", True, fondo="#17121f", superficie="#1f1829", superficie_alt="#281f35",
+         encabezado="#30253f", texto="#eee8f7", texto_suave="#b8aacb", borde="#45385b", acento="#7c3aed", acento_texto="#ffffff",
+         seleccion="#7c3aed", seleccion_texto="#ffffff", barra="#0f0b15", barra_texto="#dcd2eb", barra_activo="#2b2040",
+         barra_activo_texto="#ffffff", barra_resalte="#fb923c", barra_boton="#382b50", texto_error="#ff8a95", texto_aviso="#ffc65a",
+         stock_si="#5ee08a", stock_no="#ff7b8a", stock_nd="#a99bbd", roles=_ROLES_OSCURO),
+    Tema("arena", "Arena (beige suave)", False, fondo="#f4efe3", superficie="#fffdf6", superficie_alt="#ece5d2",
+         encabezado="#e0d7bf", texto="#2a2618", texto_suave="#5c563f", borde="#cfc5a8", acento="#5b6b1f", acento_texto="#ffffff",
+         seleccion="#5b6b1f", seleccion_texto="#ffffff", barra="#33301f", barra_texto="#efe9d4", barra_activo="#4c4930",
+         barra_activo_texto="#ffffff", barra_resalte="#facc15", barra_boton="#5a5638", texto_error="#a3001a", texto_aviso="#7a4a00",
+         stock_si="#0f6b2f", stock_no="#a3001a", stock_nd="#5e5a44", roles=_ROLES_CLARO),
 )}
 
 

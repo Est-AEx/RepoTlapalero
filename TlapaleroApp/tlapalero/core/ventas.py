@@ -267,6 +267,7 @@ class ServicioVentas:
             "descuento_efectivo": float(self.db.get_meta("descuento_efectivo", "0.08")),
             "ticket_ancho": int(self.db.get_meta("ticket_ancho", "80")),
             "nombre_programa": self.db.get_meta("nombre_programa", "TlapOS"),
+            "logo_version": self.app.marca.version(),              # '' = sin logo; cambia cuando el root sube otro
         }
 
     def guardar_datos_negocio(self, *, nombre: Optional[str] = None, direccion: Optional[str] = None,
@@ -312,4 +313,4 @@ class ServicioVentas:
         ancho = int(ancho or negocio["ticket_ancho"])
         ext = "txt" if formato == "txt" else "pdf"
         destino = ruta or (self.app.rutas.salidas / f"ticket_{v.folio_texto}_{ancho}mm.{ext}")
-        return generar_ticket(v, str(destino), negocio, ancho, formato)
+        return generar_ticket(v, str(destino), negocio, ancho, formato, self.app.logo())

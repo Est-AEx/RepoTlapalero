@@ -361,9 +361,10 @@ class MenuNegocio:
             ("Nota de venta en PDF (hoja carta) de una venta", self.factura),
             ("Cancelar una venta", self.cancelar),
             ("Resumen de ventas", self.resumen),
-            ("Datos del negocio, IVA y ancho de ticket", self.datos_negocio),
+            ("Datos del negocio, IVA y ancho de ticket (solo root)", self.datos_negocio),
             ("Ticket (58 u 80 mm) de una venta", self.ticket),
             ("Exportar para facturar (facturas y público general)", self.m.datos.menu_facturar),
+            ("Logo del negocio (solo root)", self.logo_negocio),
         ])
 
     def nueva_venta(self) -> None:
@@ -496,6 +497,22 @@ class MenuNegocio:
 
     def datos_negocio(self) -> None:
         self._seguro(self._datos_negocio)
+
+    def logo_negocio(self) -> None:
+        self._seguro(self._logo_negocio)
+
+    def _logo_negocio(self) -> None:
+        marca = self.m.app.marca
+        self.io.decir(f"  Logo actual: {'sí' if marca.ruta_logo() else 'no hay'}. Se imprime arriba del ticket en PDF y de la nota carta.")
+        ruta = self.io.preguntar("Ruta de la imagen nueva (Enter = sin cambios; «quitar» = borrar el logo)", "").strip().strip('"')
+        if ruta.lower() == "quitar":
+            self.m.app.exigir("cambiar el logo del negocio", solo_root=True)
+            self.io.decir("  ✓ Logo quitado." if marca.quitar_logo() else "  (no había logo propio)")
+        elif ruta:
+            with open(ruta, "rb") as f:
+                marca.guardar_logo(f.read())
+            self.io.decir("  ✓ Logo guardado.")
+        self.io.pausa()
 
     def _datos_negocio(self) -> None:
         d = self.ven.datos_negocio()

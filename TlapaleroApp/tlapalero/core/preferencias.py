@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-TEMAS = ("claro", "oscuro", "medianoche", "ferreteria", "bosque", "contraste")
+TEMAS = ("claro", "oscuro", "medianoche", "ferreteria", "bosque", "contraste", "oceano", "atardecer", "arena")
 TAM_LETRA = {"pequena": 12, "normal": 13, "grande": 15, "muy_grande": 17}
 MARGEN_MIN, MARGEN_MAX = 6, 40
 DEFECTO = {"tema": "claro", "margen": 18, "tam_letra": "normal", "sin_control_como_agotado": False}

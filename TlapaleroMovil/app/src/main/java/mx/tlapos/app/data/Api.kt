@@ -262,6 +262,12 @@ class Api(
 
     // =============================================================== negocio, usuarios, auditoría
     suspend fun negocio(): Negocio = get("/negocio")
+    /** Logo del negocio en PNG (404 = no hay). */
+    suspend fun logoNegocio(): ByteArray = bytes("GET", "/negocio/logo")
+    /** Solo el root: sube la imagen (se normaliza a PNG en el servidor) y devuelve los datos del negocio con la nueva huella. */
+    suspend fun subirLogo(imagen: ByteArray): Negocio =
+        send("PUT", "/negocio/logo", obj("imagen_base64" to java.util.Base64.getEncoder().encodeToString(imagen)))
+    suspend fun quitarLogo(): Negocio = send("DELETE", "/negocio/logo")
     suspend fun guardarNegocio(cambios: Map<String, JsonElement>): Negocio = send("PUT", "/negocio", JsonObject(cambios))
     suspend fun usuarios(): List<Usuario> = get("/usuarios")
     suspend fun crearUsuario(usuario: String, clave: String): IdCreado = send("POST", "/usuarios", obj("usuario" to usuario, "clave" to clave))

@@ -344,6 +344,17 @@ class TabApariencia(QWidget):
         form.addRow("Margen de las ventanas:", self.sp_margen)
         form.addRow("", self.chk_nd)
         form.addRow("Nombre del programa:", fila_nombre)
+        self.lbl_logo = QLabel()
+        self.b_logo = QPushButton("Elegir logo…")
+        self.b_logo_quitar = QPushButton("Quitar logo")
+        fila_logo = QHBoxLayout()
+        fila_logo.addWidget(self.lbl_logo, 1)
+        fila_logo.addWidget(self.b_logo)
+        fila_logo.addWidget(self.b_logo_quitar)
+        form.addRow("Logo del negocio:", fila_logo)
+        self.lbl_permiso = QLabel("<i>El nombre, los datos, el descuento y el logo del negocio solo los cambia el root; "
+                                  "aquí los ves como los dejó.</i>")
+        form.addRow("", self.lbl_permiso)
         v.addLayout(form)
         b_rest = QPushButton("Restablecer la apariencia")
         v.addWidget(b_rest, 0, Qt.AlignLeft)
@@ -355,6 +366,9 @@ class TabApariencia(QWidget):
         self.sp_margen.valueChanged.connect(lambda *_: self._cambio())
         self.chk_nd.toggled.connect(lambda *_: self._cambio())
         b_nombre.clicked.connect(self.guardar_nombre)
+        self.b_nombre = b_nombre
+        self.b_logo.clicked.connect(self.elegir_logo)
+        self.b_logo_quitar.clicked.connect(self.quitar_logo)
         self.ed_nombre.returnPressed.connect(self.guardar_nombre)
         b_rest.clicked.connect(self.restablecer)
         self.refrescar()
@@ -377,6 +391,7 @@ class TabApariencia(QWidget):
         self.ed_nombre.setText(self.app.nombre_programa)
         self._muestras()
         self._cargando = False
+        self.actualizar_permisos()
 
     def _aplicar(self) -> None:
         ventana = self.window()
@@ -393,6 +408,39 @@ class TabApariencia(QWidget):
         except ValueError as e:
             return avisar(self, str(e))
         self._aplicar()
+
+    def actualizar_permisos(self) -> None:
+        """Nombre y logo: solo el root los edita; los demás los ven."""
+        puede = self.app.puede_configurar_negocio
+        for w in (self.ed_nombre, self.b_nombre, self.b_logo, self.b_logo_quitar):
+            w.setEnabled(puede)
+        self.lbl_permiso.setVisible(not puede)
+        self.ed_nombre.setText(self.app.nombre_programa)
+        ruta = self.app.logo()
+        from PySide6.QtGui import QPixmap
+        pm = QPixmap(ruta) if ruta else QPixmap()
+        if pm.isNull():
+            self.lbl_logo.setPixmap(QPixmap())
+            self.lbl_logo.setText("(sin logo)")
+        else:
+            self.lbl_logo.setPixmap(pm.scaled(160, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.b_logo_quitar.setEnabled(puede and bool(ruta))
+
+    @seguro
+    def elegir_logo(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, "Logo del negocio", "", "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp)")
+        if not ruta:
+            return
+        self.app.marca.guardar_logo(open(ruta, "rb").read())
+        self._aplicar()
+        self.actualizar_permisos()
+
+    @seguro
+    def quitar_logo(self) -> None:
+        if confirmar(self, "¿Quitar el logo del negocio?"):
+            self.app.marca.quitar_logo()
+            self._aplicar()
+            self.actualizar_permisos()
 
     @seguro
     def guardar_nombre(self) -> None:

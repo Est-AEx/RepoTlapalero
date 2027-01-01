@@ -229,6 +229,13 @@ Aún no incluye estacionalidad (lluvias, diciembre…): necesita al menos un añ
 
 ---------------------------------------------------------------------------------------------------
 
+## 6f. Datos del negocio y logo (solo el root)
+
+- **Solo el root** cambia el nombre del programa, los datos del negocio, el IVA, el descuento en efectivo, el ancho del ticket y el **logo**. Los demás usuarios los ven, pero no los pueden editar (ni en la app, ni por la API).
+- El logo se sube desde Ajustes (Android, entrando como root) o desde Configuración en el escritorio. Se guarda en el servidor (`<datos>/negocio/logo.png`) y todos lo ven junto al nombre.
+- Sale **hasta arriba** del ticket en PDF (58 y 80 mm) y de la nota carta. El ticket de texto (`.txt`) no puede llevar imagen.
+- Los **temas** siguen siendo de cada quien (por dispositivo). Hay 9.
+
 ## 7. Respaldos (lo que te salva)
 
 - **Diario, automático, verificado**: copia consistente de las bases (aunque se esté vendiendo), `config.json` y, si quieres, imágenes; con suma de control por archivo y revisión de la cadena de auditoría. Se conservan el último de cada día (14), semana (8) y mes (12).
