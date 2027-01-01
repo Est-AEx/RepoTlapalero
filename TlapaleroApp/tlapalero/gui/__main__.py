@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 
@@ -30,6 +31,9 @@ def _poner_icono(qt) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tlapalero-gui", description="Catálogo de la tlapalería (interfaz gráfica)")
     ap.add_argument("--datos", help="Carpeta de datos (por defecto TlapaleroApp/data o $TLAPALERO_DATOS)")
+    ap.add_argument("--servidor", help="Trabajar conectado a este servidor (por ejemplo 192.168.1.4); se recuerda para la próxima vez")
+    ap.add_argument("--local", action="store_true", help="Trabajar solo con los datos de esta computadora; se recuerda")
+    ap.add_argument("--cambiar-conexion", action="store_true", help="Volver a preguntar cómo trabajar (servidor o local)")
     args = ap.parse_args(argv)
     try:
         from PySide6.QtWidgets import QApplication
@@ -45,22 +49,54 @@ def main(argv=None) -> int:
     _poner_icono(qt)
     from PySide6.QtWidgets import QDialog
     from .pages.usuarios import DialogoLogin
+    from . import apariencia, conexion
+    from ..core.remoto import conectar
+    from ..paths import resolver_rutas
 
-    app = Aplicacion.abrir(args.datos)
-    from . import apariencia
-    apariencia.aplicar(qt, app.prefs)                 # el inicio de sesión ya sale con el tema elegido
-    try:
-        while True:                                   # se repite mientras el usuario cierre sesión para entrar con otra cuenta
-            if app.usuarios.requiere_login and app.sesion is None:
-                if DialogoLogin(None, app).exec() != QDialog.Accepted:
-                    return 0
-            ventana = VentanaPrincipal(app)
-            ventana.show()
-            qt.exec()
-            if not ventana.reiniciar:
+    datos = resolver_rutas(args.datos).asegurar().datos
+    conf = conexion.leer(datos)
+    if args.servidor:
+        conf = {"modo": "servidor", "servidor": args.servidor}
+        conexion.guardar(datos, conf)
+    elif args.local:
+        conf = {"modo": "local"}
+        conexion.guardar(datos, conf)
+    cambiar = args.cambiar_conexion or conf is None and not os.environ.get("TLAPALERO_SIN_PREGUNTAR")
+    while True:                                       # se repite mientras el usuario cierre sesión o cambie de conexión
+        if cambiar:
+            d = conexion.DialogoConexion(None, conf)
+            if d.exec() != QDialog.Accepted:
                 return 0
-    finally:
-        app.cerrar()
+            conf = d.resultado()
+            conexion.guardar(datos, conf)
+            cambiar = False
+        conf = conf or {"modo": "local"}
+        try:
+            app = conectar(conf["servidor"], args.datos) if conf["modo"] == "servidor" else Aplicacion.abrir(args.datos)
+        except Exception as e:  # noqa: BLE001 - una dirección mala no debe cerrar el programa sin explicar
+            from .util import avisar
+            avisar(None, f"No se pudo abrir la conexión: {e}")
+            cambiar = True
+            continue
+        apariencia.aplicar(qt, app.prefs)             # el inicio de sesión ya sale con el tema elegido
+        try:
+            while True:
+                if app.usuarios.requiere_login and app.sesion is None:
+                    dlg = DialogoLogin(None, app)
+                    if dlg.exec() != QDialog.Accepted:
+                        if dlg.cambiar_conexion:
+                            cambiar = True
+                            break
+                        return 0
+                ventana = VentanaPrincipal(app)
+                ventana.show()
+                qt.exec()
+                if not ventana.reiniciar:
+                    return 0
+        finally:
+            app.cerrar()
+        if not cambiar:
+            return 0
 
 
 if __name__ == "__main__":

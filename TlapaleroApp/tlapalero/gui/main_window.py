@@ -15,6 +15,7 @@ from .pages.intercambio import PaginaIntercambio
 from .pages.usuarios import PaginaAuditoria, PaginaUsuarios
 from .pages.inventario import PaginaInventario
 from .pages.precios import PaginaPrecios
+from .pages.pagos import PaginaPagos
 from .pages.productos import PaginaProductos
 from .pages.sat import PaginaSAT
 from .pages.ventas import PaginaVentas
@@ -68,7 +69,7 @@ class VentanaPrincipal(QMainWindow):
         self.paginas = QStackedWidget()
         raiz.addWidget(self.paginas, 1)
         self.pag = {}
-        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaInventario, PaginaCodigos, PaginaCarteras,
+        for clase in (PaginaCatalogo, PaginaPrecios, PaginaCotizar, PaginaVentas, PaginaPagos, PaginaInventario, PaginaCodigos, PaginaCarteras,
                       PaginaProductos, PaginaAjustes, PaginaIntercambio, PaginaSAT, PaginaUsuarios, PaginaAuditoria):
             p = clase(app)
             self.pag[clase.titulo] = p
@@ -90,7 +91,9 @@ class VentanaPrincipal(QMainWindow):
         self.reiniciar = False                      # True al cerrar sesión: el arranque vuelve a pedir el login
         self.lbl_sesion = QLabel()
         self.statusBar().addPermanentWidget(self.lbl_sesion)
-        self.statusBar().showMessage(f"Datos en: {app.rutas.datos}   •   Los cambios se guardan automáticamente")
+        con = getattr(app, "conexion", None)
+        self.statusBar().showMessage(f"Conectado al servidor {con.cliente.base}   •   Los cambios se guardan en el servidor" if con else
+                                     f"Datos en: {app.rutas.datos}   •   Los cambios se guardan automáticamente")
         self.actualizar_sesion()
         self._actualizar_deshacer()
 

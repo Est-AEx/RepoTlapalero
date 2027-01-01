@@ -11,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from .ticket import lineas_extra
+
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
@@ -67,6 +69,9 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
             y -= 14
             if venta.cliente:
                 pdf.drawString(mi, y, f"Cliente: {venta.cliente}")
+                y -= 14
+            for linea in lineas_extra(venta)[0]:
+                pdf.drawString(mi, y, _recortar(pdf, linea, "Helvetica", 10, ancho - mi - md))
                 y -= 14
             if venta.nota:
                 pdf.drawString(mi, y, _recortar(pdf, f"Nota: {venta.nota}", "Helvetica", 10, ancho - mi - md))
@@ -130,6 +135,13 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
     pdf.setFillColorRGB(0, 0, 0)
     pdf.drawRightString(_COLS["precio"], y, "TOTAL:")
     pdf.drawRightString(_COLS["importe"], y, f"${venta.total:,.2f}")
+    extra_pie = lineas_extra(venta)[1]
+    if extra_pie:
+        y -= 20
+        pdf.setFont("Helvetica-Bold", 10)
+        for linea in extra_pie:
+            pdf.drawRightString(_COLS["importe"], y, linea)
+            y -= 14
     pie(pdf, ancho, minf)
     pdf.save()
     return ruta

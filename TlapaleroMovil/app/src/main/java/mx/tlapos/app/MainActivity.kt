@@ -30,6 +30,7 @@ enum class Seccion(val titulo: String, val icono: ImageVector, val soloRoot: Boo
     CATALOGO("Catálogo", Icons.Default.Search),
     COTIZAR("Cotizar", Icons.Default.RequestQuote),
     VENTAS("Ventas", Icons.Default.Receipt),
+    PAGOS("Pagos pendientes", Icons.Default.Payments),
     PRECIOS("Precios", Icons.Default.LocalOffer),
     CODIGOS("Códigos de fabricantes", Icons.Default.QrCode),
     CARTERAS("Clientes y proveedores", Icons.Default.People),
@@ -91,6 +92,7 @@ private fun Raiz(vm: AppVM, expandido: Boolean) {
                     Seccion.VENDER -> PantallaCarrito(vm, vender = puedeVender)
                     Seccion.COTIZAR -> PantallaCarrito(vm, vender = false)
                     Seccion.VENTAS -> PantallaVentas(vm)
+                    Seccion.PAGOS -> PantallaPagos(vm)
                     Seccion.INVENTARIO -> PantallaInventario(vm)
                     Seccion.CATALOGO -> PantallaCatalogo(vm)
                     Seccion.PRECIOS -> PantallaPrecios(vm)

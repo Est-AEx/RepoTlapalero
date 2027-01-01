@@ -150,10 +150,10 @@ def test_con_usuarios_la_consola_pide_login(app):
     assert "INICIAR SESIÓN" in texto and "Sesión iniciada: dueno (root)" in texto and app.sesion.es_root
 
 
-def test_login_fallido_tres_veces_no_abre_el_menu(app):
+def test_login_fallido_muchas_veces_no_abre_el_menu_ni_bloquea(app):
     _con_root(app)
-    texto = sesion(app, ["dueno", "mal-1-mal", "dueno", "mal-2-mal", "dueno", "mal-3-mal"])
-    assert "Demasiados intentos" in texto and "SISTEMA DE CATÁLOGO" not in texto and app.sesion is None
+    texto = sesion(app, ["dueno", "mal-1-mal", "dueno", "mal-2-mal", "dueno", "mal-3-mal", "dueno", "mal-4-mal", "dueno", CLAVE, "0"])
+    assert "Sesión iniciada: dueno" in texto and "Demasiados intentos" not in texto
 
 
 def test_enter_vacio_en_el_login_sale(app):

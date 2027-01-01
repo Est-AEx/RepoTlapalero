@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 from tests.test_servidor import CLAVE_ANA, entrar, srv  # noqa: F401
-from tlapalero.servidor.rutas_rpc import PERMITIDO
+from tlapalero.core.rpc_permitido import PERMITIDO
 
 A = "0000"
 

@@ -26,7 +26,7 @@ class MenuUsuarios:
         if not self.u.requiere_login:
             return True
         self.io.titulo("INICIAR SESIÓN")
-        for _ in range(3):
+        while True:                                   # sin límite de intentos: Enter vacío en el usuario sale
             try:
                 usuario = self.io.preguntar("Usuario (Enter vacío = salir)")
                 if not usuario:
@@ -45,8 +45,6 @@ class MenuUsuarios:
             if self.app.sesion.clave_provisional:
                 self.io.decir("  ⚠ Tu contraseña es PROVISIONAL y muy fácil de adivinar: cámbiala en 22 → Cambiar mi contraseña.")
             return True
-        self.io.decir("  Demasiados intentos.")
-        return False
 
     def _forzar_cambio(self) -> bool:
         for _ in range(3):

@@ -41,6 +41,8 @@ class ResultadoExportacion:
     archivos: list[str] = field(default_factory=list)
     advertencias: list[str] = field(default_factory=list)
     corte_id: Optional[int] = None
+    pendientes_pago: list[dict] = field(default_factory=list)      # ventas incluidas que aún tienen saldo por cobrar
+    reexportadas: int = 0                                           # de las incluidas, cuántas ya se habían exportado antes
 
     @property
     def vacio(self) -> bool:
@@ -193,7 +195,9 @@ class ServicioFacturacion:
                 "codigo": it["codigo"], "descripcion": it["descripcion"], "cantidad": it["cantidad"],
                 "valor_unitario": round(x["bruto"] / it["cantidad"], 6), "importe": x["bruto"], "descuento": x["descuento"],
                 "base_iva": x["base"], "iva_impuesto": "002", "iva_tasa_o_cuota": f"{tasa:.6f}", "iva": x["iva"],
-                "total_concepto": x["total"], "datos_completos": "SI" if completos[v.folio] else "NO"})
+                "total_concepto": x["total"], "datos_completos": "SI" if completos[v.folio] else "NO",
+                "estado_pago": v.estado_pago, "saldo_pendiente": v.saldo, "fecha_promesa_pago": v.fecha_promesa or "",
+                "ya_exportada": "SI" if v.exportaciones else "NO", "veces_exportada": v.exportaciones})
         resumen = [{"ventas": len(ventas), "importe": round(sum(f["importe"] for f in filas), 2),
                     "descuento": round(sum(f["descuento"] for f in filas), 2),
                     "subtotal": round(sum(f["base_iva"] for f in filas), 2), "iva": round(sum(f["iva"] for f in filas), 2),
@@ -201,10 +205,18 @@ class ServicioFacturacion:
                     "generado": ahora()}]
         res.archivos = self._escribir(Path(base), formato, {"Conceptos": filas, "Resumen": resumen})
         res.ventas, res.total = len(ventas), round(sum(v.total for v in ventas), 2)
+        res.reexportadas = sum(1 for v in ventas if v.exportaciones)
+        res.pendientes_pago = [{"folio": v.folio, "folio_texto": v.folio_texto, "cliente": v.cliente, "total": v.total, "saldo": v.saldo,
+                                "estado_pago": v.estado_pago, "fecha_promesa": v.fecha_promesa} for v in ventas if v.pendiente_de_pago]
+        if res.reexportadas:
+            res.advertencias.append(f"{res.reexportadas} de estas ventas ya se habían exportado antes (columna «ya_exportada»).")
+        if res.pendientes_pago:
+            res.advertencias.append(f"{len(res.pendientes_pago)} venta(s) todavía tienen pago pendiente; puedes corregir su fecha o registrar pagos "
+                                    "desde «Pagos pendientes».")
         if marcar:
             with self.db.transaccion():
                 for v in ventas:
-                    self.db.ejecutar("UPDATE ventas SET exportada_en=? WHERE folio=?", (ahora(), v.folio))
+                    self.db.ejecutar("UPDATE ventas SET exportada_en=?, exportaciones=exportaciones+1 WHERE folio=?", (ahora(), v.folio))
         return res
 
     # ---------------------------------------------------------- público general

@@ -3,6 +3,7 @@ package mx.tlapos.app.ui
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import mx.tlapos.app.data.Direccion
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
@@ -34,4 +35,24 @@ fun compartirArchivo(ctx: Context, bytes: ByteArray, nombre: String, mime: Strin
 fun compartirTexto(ctx: Context, texto: String, titulo: String = "Compartir") {
     val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, texto) }
     ctx.startActivity(Intent.createChooser(i, titulo).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Lee una imagen del teléfono y la reduce (lado máx. 1600 px) a JPEG para subirla al servidor. */
+fun fotoComoJpeg(ctx: Context, uri: android.net.Uri): ByteArray? = try {
+    val bmp = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    bmp?.let {
+        val f = minOf(1.0, 1600.0 / maxOf(it.width, it.height))
+        val e = if (f < 1.0) android.graphics.Bitmap.createScaledBitmap(it, (it.width * f).toInt().coerceAtLeast(1), (it.height * f).toInt().coerceAtLeast(1), true) else it
+        java.io.ByteArrayOutputStream().also { o -> e.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, o) }.toByteArray()
+    }
+} catch (_: Exception) { null }
+
+/** Abre el punto en la app de mapas (Google Maps u otra). */
+fun abrirMapa(ctx: Context, direccion: Direccion) {
+    val uri = if (direccion.lat != null && direccion.lng != null) android.net.Uri.parse("geo:${direccion.lat},${direccion.lng}?q=${direccion.lat},${direccion.lng}(${android.net.Uri.encode(direccion.etiqueta.ifBlank { "Entrega" })})")
+        else android.net.Uri.parse("geo:0,0?q=${android.net.Uri.encode(direccion.direccion)}")
+    val i = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try { ctx.startActivity(i) } catch (_: Exception) {
+        if (direccion.mapa.isNotBlank()) ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(direccion.mapa)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 }

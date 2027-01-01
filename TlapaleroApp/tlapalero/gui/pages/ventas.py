@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox, QDateEdit, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QPushButton,
                                QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
-from ...core.ventas import ETIQUETAS_PAGO, FORMAS_PAGO, ErrorVenta
+from ...core.ventas import ESTADOS_PAGO, ETIQUETAS_PAGO, FORMAS_PAGO, ErrorCreditoRevision, ErrorVenta
 from ..escaneo import codigo_desde_texto
 from ..util import DERECHA, abrir_ruta, avisar, celda, celda_existencia, confirmar, fila_seleccionada, pintar, seguro, tabla
 from .alertas import mostrar_alertas
@@ -151,6 +151,41 @@ class PaginaVentas(QWidget):
         d2.addWidget(self.ed_nota, 1)
         v.addLayout(d2)
 
+        # --- envío a domicilio, pago diferido y subrogado
+        d3 = QHBoxLayout()
+        self.chk_domicilio = QCheckBox("Envío a domicilio")
+        self.chk_domicilio.toggled.connect(self._campos_cambio)
+        self.c_direccion = QComboBox()
+        self.c_direccion.setMinimumWidth(240)
+        self.b_direccion = QPushButton("Dirección nueva…")
+        self.b_direccion.clicked.connect(self.direccion_nueva)
+        self.c_subrogado = QComboBox()
+        self.c_subrogado.setToolTip("Subrogado: a quién se le vende en nombre del cliente (sale impreso en el ticket y la nota)")
+        self.b_subrogado = QPushButton("Subrogado nuevo…")
+        self.b_subrogado.clicked.connect(self.subrogado_nuevo)
+        for w_ in (self.chk_domicilio, self.c_direccion, self.b_direccion, self.c_subrogado, self.b_subrogado):
+            d3.addWidget(w_)
+        d3.addStretch(1)
+        v.addLayout(d3)
+        d4 = QHBoxLayout()
+        self.c_estado = QComboBox()
+        for k, et in ESTADOS_PAGO.items():
+            self.c_estado.addItem(et, k)
+        self.c_estado.currentIndexChanged.connect(self._campos_cambio)
+        self.sp_anticipo = QDoubleSpinBox()
+        self.sp_anticipo.setRange(0, 10_000_000)
+        self.sp_anticipo.setDecimals(2)
+        self.sp_anticipo.setPrefix("Anticipo $")
+        self.ed_promesa = QDateEdit(QDate.currentDate().addDays(7))
+        self.ed_promesa.setCalendarPopup(True)
+        self.ed_promesa.setDisplayFormat("yyyy-MM-dd")
+        self.lbl_promesa = QLabel("Pagará el resto hacia el:")
+        self.c_cliente.currentIndexChanged.connect(self._cliente_elegido)
+        for w_ in (QLabel("Estado del pago:"), self.c_estado, self.sp_anticipo, self.lbl_promesa, self.ed_promesa):
+            d4.addWidget(w_)
+        d4.addStretch(1)
+        v.addLayout(d4)
+
         b = QHBoxLayout()
         self.lbl_total = QLabel()
         self.lbl_total.setObjectName("total")
@@ -186,11 +221,71 @@ class PaginaVentas(QWidget):
         self.c_cliente.setCurrentIndex(max(i, 0))
 
     def _factura_cambio(self, activo: bool) -> None:
-        self.c_cliente.setVisible(activo)
-        self.b_cliente.setVisible(activo)
-        self.ed_cliente.setVisible(not activo)
-        if activo:
+        self._campos_cambio()
+
+    def _necesita_cliente(self) -> bool:
+        return (self.chk_factura.isChecked() or self.chk_domicilio.isChecked()
+                or (self.c_estado.currentData() or "pagado") in ("a_cuenta", "pago_posterior"))
+
+    def _campos_cambio(self, *_):
+        """Muestra solo lo que aplica: cliente de la cartera (factura, domicilio o pago diferido), dirección, anticipo y fecha."""
+        necesita = self._necesita_cliente()
+        estado = self.c_estado.currentData() or "pagado"
+        self.c_cliente.setVisible(necesita)
+        self.b_cliente.setVisible(necesita)
+        self.ed_cliente.setVisible(not necesita)
+        if necesita and self.c_cliente.count() == 0:
             self._llenar_clientes()
+        self.c_direccion.setVisible(self.chk_domicilio.isChecked())
+        self.b_direccion.setVisible(self.chk_domicilio.isChecked())
+        self.c_subrogado.setVisible(necesita)
+        self.b_subrogado.setVisible(necesita)
+        self.sp_anticipo.setVisible(estado != "pagado")
+        self.ed_promesa.setVisible(estado in ("a_cuenta", "pago_posterior", "contra_entrega"))
+        self.lbl_promesa.setVisible(self.ed_promesa.isVisible())
+
+    def _cliente_elegido(self, *_):
+        self._llenar_dependientes()
+
+    def _llenar_dependientes(self) -> None:
+        """Direcciones y subrogados del cliente elegido."""
+        cid = self.c_cliente.currentData()
+        self.c_direccion.clear()
+        self.c_subrogado.clear()
+        self.c_subrogado.addItem("Sin subrogado", None)
+        if cid is None:
+            self.c_direccion.addItem("— elige primero un cliente —", None)
+            return
+        dirs = self.app.clientes.direcciones(cid)
+        if not dirs:
+            self.c_direccion.addItem("— el cliente no tiene direcciones —", None)
+        for d in dirs:
+            self.c_direccion.addItem((d["etiqueta"] + ": " if d["etiqueta"] else "") + d["direccion"], d["id"])
+        for sub in self.app.clientes.subrogados(cid):
+            self.c_subrogado.addItem(sub["nombre"], sub["id"])
+
+    @seguro
+    def direccion_nueva(self) -> None:
+        cid = self.c_cliente.currentData()
+        if cid is None:
+            return avisar(self, "Primero elige o crea al cliente.")
+        from .carteras import DialogoDireccion
+        d = DialogoDireccion(self)
+        if d.exec() == QDialog.Accepted:
+            self.app.clientes.agregar_direccion(cid, **d.datos())
+            self._llenar_dependientes()
+            self.c_direccion.setCurrentIndex(self.c_direccion.count() - 1)
+
+    @seguro
+    def subrogado_nuevo(self) -> None:
+        cid = self.c_cliente.currentData()
+        if cid is None:
+            return avisar(self, "Primero elige o crea al cliente.")
+        nombre, ok = QInputDialog.getText(self, "Subrogado nuevo", "Nombre de la persona a quien se le vende en nombre del cliente:")
+        if ok and nombre.strip():
+            self.app.clientes.agregar_subrogado(cid, nombre)
+            self._llenar_dependientes()
+            self.c_subrogado.setCurrentIndex(self.c_subrogado.count() - 1)
 
     @seguro
     def cliente_nuevo(self) -> None:
@@ -284,28 +379,55 @@ class PaginaVentas(QWidget):
     def confirmar(self) -> None:
         if not self.cot.items:
             return
-        factura = self.chk_factura.isChecked()
-        args = dict(cliente="" if factura else self.ed_cliente.text(), pago=self.c_pago.currentData(),
-                    nota=self.ed_nota.text(), factura=factura, cliente_id=self.c_cliente.currentData() if factura else None)
-        try:
-            venta = self.ven.confirmar(self.cot, **args)
-        except ErrorVenta as e:
-            if "No alcanza la existencia" not in str(e):
-                raise
-            if not confirmar(self, f"{e}\n\n¿Vender de todos modos? El inventario quedará en negativo.",
-                             "Existencia insuficiente"):
-                return
-            venta = self.ven.confirmar(self.cot, permitir_sin_existencia=True, **args)
+        factura, domicilio = self.chk_factura.isChecked(), self.chk_domicilio.isChecked()
+        estado = self.c_estado.currentData() or "pagado"
+        con_cliente = self._necesita_cliente()
+        args = dict(cliente="" if con_cliente else self.ed_cliente.text(), pago=self.c_pago.currentData(),
+                    nota=self.ed_nota.text(), factura=factura, cliente_id=self.c_cliente.currentData() if con_cliente else None)
+        if con_cliente and args["cliente_id"] is None:
+            raise ErrorVenta("Para una venta con factura, a domicilio o con pago diferido elige un cliente de la cartera "
+                             "(o créalo en ese momento con «Cliente nuevo…»).")
+        if domicilio:
+            args.update(entrega="domicilio", direccion_id=self.c_direccion.currentData())
+        if self.c_subrogado.currentData() is not None and con_cliente:
+            args["subrogado_id"] = self.c_subrogado.currentData()
+        if estado != "pagado":
+            args.update(estado_pago=estado, anticipo=self.sp_anticipo.value(), metodo_anticipo=self.c_pago.currentData())
+            if self.ed_promesa.isVisible():
+                args["fecha_promesa"] = self.ed_promesa.date().toString("yyyy-MM-dd")
+        extra: dict = {}
+        while True:
+            try:
+                venta = self.ven.confirmar(self.cot, **args, **extra)
+                break
+            except ErrorCreditoRevision as e:
+                if not confirmar(self, f"{e}\n\n¿Continuar de todos modos?", "Crédito a revisión"):
+                    return
+                extra["confirmar_credito"] = True
+            except ErrorVenta as e:
+                if "No alcanza la existencia" not in str(e) or extra.get("permitir_sin_existencia"):
+                    raise
+                if not confirmar(self, f"{e}\n\n¿Vender de todos modos? El inventario quedará en negativo.",
+                                 "Existencia insuficiente"):
+                    return
+                extra["permitir_sin_existencia"] = True
         self.cot = self.ven.nueva()
         self.ed_cliente.clear()
         self.ed_nota.clear()
         self.c_pago.setCurrentIndex(0)
+        self.c_estado.setCurrentIndex(0)
+        self.sp_anticipo.setValue(0)
+        self.chk_domicilio.setChecked(False)
         self.chk_factura.setChecked(False)
+        self.c_cliente.setCurrentIndex(0)
+        self._campos_cambio()
         self._pintar()
         mostrar_alertas(self, venta.alertas)
         aviso = "\n".join(venta.advertencias)
+        if venta.saldo:
+            aviso += f"\nSALDO PENDIENTE: ${venta.saldo:,.2f}" + (f" (promesa de pago: {venta.fecha_promesa})" if venta.fecha_promesa else "")
         if confirmar(self, f"Venta {venta.folio_texto} guardada en «{'Facturas' if venta.tipo == 'factura' else 'Público general'}» "
-                           f"por ${venta.total:,.2f}.{chr(10) + aviso if aviso else ''}\n\n¿Generar el ticket?", "Venta guardada"):
+                           f"por ${venta.total:,.2f}.{chr(10) + aviso.strip() if aviso.strip() else ''}\n\n¿Generar el ticket?", "Venta guardada"):
             self._guardar_ticket(venta.folio, self.ven.datos_negocio()["ticket_ancho"])
 
     # -------------------------------------------------------------- historial
@@ -454,8 +576,27 @@ class PaginaVentas(QWidget):
         texto = f"{r.ventas} venta(s), total ${r.total:,.2f}.\n\nArchivos:\n" + "\n".join(f"• {a}" for a in r.archivos)
         if r.advertencias:
             texto += "\n\nAdvertencias:\n" + "\n".join(f"⚠ {a}" for a in r.advertencias[:8])
+        pendientes = getattr(r, "pendientes_pago", None) or []
+        if pendientes:
+            texto += "\n\nCon pago pendiente:\n" + "\n".join(
+                f"• {p['folio_texto']} {p['cliente'] or ''}: saldo ${p['saldo']:,.2f}" + (f" (promesa {p['fecha_promesa']})" if p["fecha_promesa"] else "")
+                for p in pendientes[:10])
         if confirmar(self, texto + "\n\n¿Abrir el primer archivo?", "Exportación lista"):
             abrir_ruta(r.archivos[0])
+        if pendientes and confirmar(self, "Algunas facturas todavía tienen pago pendiente. ¿Quieres corregir sus fechas o registrar pagos ahora?",
+                                    "Pagos pendientes"):
+            self._abrir_pagos()
+
+    def _abrir_pagos(self) -> None:
+        from .pagos import PaginaPagos
+        d = QDialog(self)
+        d.setWindowTitle("Pagos pendientes")
+        d.resize(900, 520)
+        lay = QVBoxLayout(d)
+        pag = PaginaPagos(self.app)
+        lay.addWidget(pag)
+        pag.refrescar()
+        d.exec()
 
     def _pedir_salida(self, titulo: str, nombre: str):
         formato, ok = QInputDialog.getItem(self, titulo, "Formato:", ["xlsx (Excel)", "csv", "json"], 0, False)
@@ -469,12 +610,18 @@ class PaginaVentas(QWidget):
     @seguro
     def exportar_facturas(self) -> None:
         pend = self.app.facturacion.resumen_pendiente()["factura"]
+        opciones = ["Solo las pendientes por exportar", "Todas las facturas (volver a exportar, sin límite)"]
         if not pend["ventas"]:
-            return avisar(self, "No hay facturas pendientes por exportar.")
+            opciones = opciones[1:]
+        modo, ok = QInputDialog.getItem(self, "Exportar facturas", "¿Qué exportar?", opciones, 0, False)
+        if not ok:
+            return
+        todas = modo.startswith("Todas")
         salida = self._pedir_salida("Exportar facturas", "facturas")
         if salida:
-            marcar = confirmar(self, "¿Marcarlas como exportadas? (ya no saldrán la próxima vez; puedes desmarcarlas después)")
-            self._mostrar_exportacion(self.app.facturacion.exportar_facturas(salida[0], salida[1], marcar=marcar))
+            marcar = confirmar(self, "¿Registrar esta exportación? (las ventas quedan marcadas como «ya exportadas»; "
+                                     "puedes volver a exportarlas cuantas veces quieras)")
+            self._mostrar_exportacion(self.app.facturacion.exportar_facturas(salida[0], salida[1], solo_pendientes=not todas, marcar=marcar))
             self.refrescar()
 
     @seguro

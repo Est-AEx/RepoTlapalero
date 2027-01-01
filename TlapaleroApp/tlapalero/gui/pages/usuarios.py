@@ -81,6 +81,15 @@ class DialogoLogin(_DialogoConError):
         self.form.addRow("Contraseña:", self.clave)
         self.bb.button(QDialogButtonBox.Ok).setText("Entrar")
         self.bb.button(QDialogButtonBox.Cancel).setText("Salir")
+        self.cambiar_conexion = False
+        modo = "conectado a " + self.app.conexion.cliente.base if getattr(self.app, "conexion", None) else "con los datos de esta computadora"
+        self.v.insertWidget(0, QLabel(f"<i>Trabajando {modo}</i>"))
+        b = self.bb.addButton("Cambiar conexión…", QDialogButtonBox.ActionRole)
+        b.clicked.connect(self._cambiar)
+
+    def _cambiar(self) -> None:
+        self.cambiar_conexion = True
+        self.reject()
 
     def aceptar(self) -> None:
         self.app.usuarios.login(self.usuario.text(), self.clave.text())

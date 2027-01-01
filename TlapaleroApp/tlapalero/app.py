@@ -91,6 +91,8 @@ class Aplicacion:
         self.codigos_externos = CodigosExternos(self)
         from .core.marca import ServicioMarca
         self.marca = ServicioMarca(self)
+        from .core.pagos import ServicioPagos
+        self.pagos = ServicioPagos(self)
         self.prefs = Preferencias(self.rutas.datos / "preferencias.json")      # apariencia de ESTA computadora
         from .core.auditoria import Auditoria, instrumentar
         from .core.usuarios import ServicioUsuarios

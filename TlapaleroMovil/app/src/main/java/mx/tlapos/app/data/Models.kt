@@ -117,6 +117,9 @@ data class Venta(
     val tipo: String = "publico", @SerialName("cliente_id") val clienteId: Int? = null,
     @SerialName("folio_texto") val folioTexto: String = "", val advertencias: List<String> = emptyList(),
     val alertas: List<JsonElement> = emptyList(),
+    val entrega: String = "mostrador", @SerialName("estado_pago") val estadoPago: String = "pagado",
+    @SerialName("fecha_promesa") val fechaPromesa: String? = null, val subrogado: String = "",
+    val pagado: Double = 0.0, val saldo: Double = 0.0, val exportaciones: Int = 0,
 ) { val activa get() = estado == "activa" }
 
 @Serializable
@@ -237,7 +240,45 @@ data class Contacto(
     val notas: String = "", val activo: Int = 1,
     @SerialName("falta_para_factura") val faltaParaFactura: List<String> = emptyList(),
     @SerialName("recomendado_para_factura") val recomendadoParaFactura: List<String> = emptyList(),
+    val credito: String = "no_habilitado", @SerialName("credito_nota") val creditoNota: String = "",
+    val direcciones: List<Direccion> = emptyList(), val subrogados: List<Subrogado> = emptyList(),
 ) { val esActivo get() = activo != 0 }
+
+@Serializable
+data class Direccion(
+    val id: Int = 0, @SerialName("cliente_id") val clienteId: Int = 0, val etiqueta: String = "", val direccion: String = "",
+    val referencia: String = "", val lat: Double? = null, val lng: Double? = null, val mapa: String = "",
+) { val titulo get() = (if (etiqueta.isNotBlank()) "$etiqueta: " else "") + direccion }
+
+@Serializable
+data class Subrogado(val id: Int = 0, @SerialName("cliente_id") val clienteId: Int = 0, val nombre: String = "", val telefono: String = "", val notas: String = "")
+
+// ------------------------------------------------------------------ pagos pendientes
+@Serializable data class PagoReg(val id: Int = 0, val fecha: String = "", val monto: Double = 0.0, val metodo: String = "", val nota: String = "")
+
+@Serializable
+data class DeudaCliente(
+    val folio: Int, @SerialName("folio_texto") val folioTexto: String = "", val fecha: String = "", val cliente: String = "",
+    @SerialName("cliente_id") val clienteId: Int? = null, val total: Double = 0.0, val pagado: Double = 0.0, val saldo: Double = 0.0,
+    @SerialName("estado_pago") val estadoPago: String = "", val entrega: String = "mostrador",
+    @SerialName("fecha_promesa") val fechaPromesa: String? = null, val vencido: Boolean = false, val subrogado: String = "",
+    val pagos: List<PagoReg> = emptyList(), val exportada: Boolean = false,
+)
+
+@Serializable data class DeudasClientes(val total: Double = 0.0, val vencido: Double = 0.0, val registros: List<DeudaCliente> = emptyList())
+
+@Serializable
+data class DeudaProveedor(
+    @SerialName("orden_id") val ordenId: Int, @SerialName("fecha_pedido") val fechaPedido: String = "", val proveedor: String = "",
+    val recibido: Int = 0, val pedido: Int = 0, val faltan: Int = 0, @SerialName("costo_total") val costoTotal: Double? = null,
+    val pagado: Double = 0.0, val saldo: Double? = null, @SerialName("estado_pago") val estadoPago: String = "",
+    @SerialName("fecha_pago_aprox") val fechaPagoAprox: String? = null, val vencido: Boolean = false,
+    @SerialName("fechas_recepcion") val fechasRecepcion: List<String> = emptyList(), val pagos: List<PagoReg> = emptyList(),
+)
+
+@Serializable data class DeudasProveedores(val total: Double = 0.0, @SerialName("sin_costo") val sinCosto: Int = 0, val registros: List<DeudaProveedor> = emptyList())
+
+@Serializable data class PagosPendientes(val clientes: DeudasClientes = DeudasClientes(), val proveedores: DeudasProveedores = DeudasProveedores())
 
 @Serializable data class IdCreado(val id: Int)
 

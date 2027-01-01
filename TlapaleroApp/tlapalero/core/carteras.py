@@ -252,6 +252,123 @@ class CarteraClientes(Cartera):
             out.append(f"el uso {uso} no corresponde al régimen {reg}")
         return out
 
+    # ------------------------------------------------------------------ crédito
+    ESTADOS_CREDITO = {"habilitado": "Habilitado", "no_habilitado": "No habilitado", "a_revision": "A revisión"}
+    MAX_DIRECCIONES = 3
+
+    def cambiar_credito(self, id_: int, estado: str, nota: str = "") -> dict:
+        """El estado de crédito SOLO se cambia desde la cartera de clientes (aquí); las ventas únicamente lo consultan."""
+        estado = (estado or "").strip().lower()
+        if estado not in self.ESTADOS_CREDITO:
+            raise ErrorCartera(f"Estado de crédito desconocido: {estado} (usa {', '.join(self.ESTADOS_CREDITO)})")
+        self.obtener(id_)
+        self.db.ejecutar("UPDATE clientes SET credito=?, credito_nota=?, actualizado=? WHERE id=?", (estado, (nota or "").strip(), ahora(), id_))
+        return self.obtener(id_)
+
+    # --------------------------------------------------------------- direcciones
+    @staticmethod
+    def enlace_mapa(d: dict) -> str:
+        if d.get("lat") is not None and d.get("lng") is not None:
+            return f"https://www.google.com/maps/search/?api=1&query={d['lat']},{d['lng']}"
+        from urllib.parse import quote
+        return "https://www.google.com/maps/search/?api=1&query=" + quote(str(d.get("direccion", "")))
+
+    def _dir(self, f) -> dict:
+        d = dict(f)
+        d["mapa"] = self.enlace_mapa(d)
+        return d
+
+    @staticmethod
+    def _coord(valor, minimo: float, maximo: float, nombre: str) -> Optional[float]:
+        if valor is None or str(valor).strip() == "":
+            return None
+        try:
+            v = float(valor)
+        except (TypeError, ValueError):
+            raise ErrorCartera(f"{nombre} no es un número: {valor}") from None
+        if not minimo <= v <= maximo:
+            raise ErrorCartera(f"{nombre} debe estar entre {minimo:g} y {maximo:g}")
+        return round(v, 6)
+
+    def direcciones(self, cliente_id: int, incluir_inactivas: bool = False) -> list[dict]:
+        sql = "SELECT * FROM cliente_direcciones WHERE cliente_id=?" + ("" if incluir_inactivas else " AND activo=1") + " ORDER BY id"
+        return [self._dir(f) for f in self.db.consultar(sql, (cliente_id,))]
+
+    def direccion(self, dir_id: int) -> dict:
+        f = self.db.uno("SELECT * FROM cliente_direcciones WHERE id=?", (dir_id,))
+        if f is None:
+            raise ErrorCartera(f"No existe la dirección {dir_id}")
+        return self._dir(f)
+
+    def agregar_direccion(self, cliente_id: int, direccion: str, etiqueta: str = "", referencia: str = "",
+                          lat=None, lng=None) -> int:
+        self.obtener(cliente_id)
+        if not str(direccion or "").strip():
+            raise ErrorCartera("Escribe la dirección")
+        if len(self.direcciones(cliente_id)) >= self.MAX_DIRECCIONES:
+            raise ErrorCartera(f"Un cliente puede tener hasta {self.MAX_DIRECCIONES} direcciones; quita o edita una")
+        la, lo = self._coord(lat, -90, 90, "La latitud"), self._coord(lng, -180, 180, "La longitud")
+        if (la is None) != (lo is None):
+            raise ErrorCartera("Pon latitud y longitud juntas (o ninguna)")
+        return self.db.ejecutar("INSERT INTO cliente_direcciones(cliente_id, etiqueta, direccion, referencia, lat, lng, creado) "
+                                "VALUES(?,?,?,?,?,?,?)", (cliente_id, str(etiqueta or "").strip(), direccion.strip(),
+                                                           str(referencia or "").strip(), la, lo, ahora())).lastrowid
+
+    def actualizar_direccion(self, dir_id: int, **datos) -> dict:
+        actual = self.direccion(dir_id)
+        d = {k: datos.get(k, actual[k]) for k in ("etiqueta", "direccion", "referencia", "lat", "lng")}
+        if not str(d["direccion"] or "").strip():
+            raise ErrorCartera("Escribe la dirección")
+        la, lo = self._coord(d["lat"], -90, 90, "La latitud"), self._coord(d["lng"], -180, 180, "La longitud")
+        if (la is None) != (lo is None):
+            raise ErrorCartera("Pon latitud y longitud juntas (o ninguna)")
+        self.db.ejecutar("UPDATE cliente_direcciones SET etiqueta=?, direccion=?, referencia=?, lat=?, lng=? WHERE id=?",
+                         (str(d["etiqueta"] or "").strip(), str(d["direccion"]).strip(), str(d["referencia"] or "").strip(), la, lo, dir_id))
+        return self.direccion(dir_id)
+
+    def quitar_direccion(self, dir_id: int) -> None:
+        """Se oculta (las ventas a domicilio ya hechas conservan su copia de la dirección)."""
+        self.direccion(dir_id)
+        self.db.ejecutar("UPDATE cliente_direcciones SET activo=0 WHERE id=?", (dir_id,))
+
+    # ---------------------------------------------------------------- subrogados
+    def subrogados(self, cliente_id: int, incluir_inactivos: bool = False) -> list[dict]:
+        sql = "SELECT * FROM cliente_subrogados WHERE cliente_id=?" + ("" if incluir_inactivos else " AND activo=1") + " ORDER BY nombre COLLATE NOCASE"
+        return [dict(f) for f in self.db.consultar(sql, (cliente_id,))]
+
+    def subrogado(self, sub_id: int) -> dict:
+        f = self.db.uno("SELECT * FROM cliente_subrogados WHERE id=?", (sub_id,))
+        if f is None:
+            raise ErrorCartera(f"No existe el subrogado {sub_id}")
+        return dict(f)
+
+    def agregar_subrogado(self, cliente_id: int, nombre: str, telefono: str = "", notas: str = "") -> int:
+        self.obtener(cliente_id)
+        nombre = str(nombre or "").strip()
+        if not nombre:
+            raise ErrorCartera("El nombre del subrogado es obligatorio")
+        if any(x["nombre"].casefold() == nombre.casefold() for x in self.subrogados(cliente_id)):
+            raise ErrorCartera(f"{nombre} ya es subrogado de este cliente")
+        return self.db.ejecutar("INSERT INTO cliente_subrogados(cliente_id, nombre, telefono, notas, creado) VALUES(?,?,?,?,?)",
+                                (cliente_id, nombre, str(telefono or "").strip(), str(notas or "").strip(), ahora())).lastrowid
+
+    def actualizar_subrogado(self, sub_id: int, **datos) -> dict:
+        a = self.subrogado(sub_id)
+        nombre = str(datos.get("nombre", a["nombre"]) or "").strip()
+        if not nombre:
+            raise ErrorCartera("El nombre del subrogado es obligatorio")
+        self.db.ejecutar("UPDATE cliente_subrogados SET nombre=?, telefono=?, notas=? WHERE id=?",
+                         (nombre, str(datos.get("telefono", a["telefono"]) or "").strip(), str(datos.get("notas", a["notas"]) or "").strip(), sub_id))
+        return self.subrogado(sub_id)
+
+    def quitar_subrogado(self, sub_id: int) -> None:
+        self.subrogado(sub_id)
+        self.db.ejecutar("UPDATE cliente_subrogados SET activo=0 WHERE id=?", (sub_id,))
+
+    def ficha(self, id_: int) -> dict:
+        """El cliente con su crédito, sus direcciones (con enlace al mapa) y sus subrogados."""
+        return {**self.obtener(id_), "direcciones": self.direcciones(id_), "subrogados": self.subrogados(id_)}
+
 
 class CarteraProveedores(Cartera):
     tabla, etiqueta = "proveedores", "Proveedores"

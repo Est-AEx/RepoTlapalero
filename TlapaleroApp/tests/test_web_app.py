@@ -32,6 +32,18 @@ def test_sirve_la_web_app_sin_iniciar_sesion(c):
     assert m.status_code == 200 and m.json()["display"] == "standalone" and m.json()["start_url"] == "/app/"
 
 
+def test_sirve_las_pantallas_y_nada_mas_que_ellas(c):
+    for n in sorted(p.name for p in CARPETA.glob("s_*.js")):
+        r = c.get("/app/" + n)
+        assert r.status_code == 200 and "javascript" in r.headers["content-type"], n
+    assert len(list(CARPETA.glob("s_*.js"))) >= 5
+    for x in ("s_noexiste.js", "s_.js", "S_admin.js", "s_admin.js.bak", "s_../app.js"):
+        assert c.get("/app/" + x).status_code in (404, 422), x
+    html = c.get("/app/").text
+    for n in (p.name for p in CARPETA.glob("s_*.js")):
+        assert n in html, n
+
+
 def test_iconos_son_png_reales_y_no_se_puede_salir_de_la_carpeta(c):
     for n in ("icono-180.png", "icono-192.png"):
         r = c.get("/app/" + n)
@@ -49,18 +61,26 @@ def test_el_javascript_tiene_sintaxis_valida():
     node = shutil.which("node")
     if not node:
         pytest.skip("no hay node")
-    r = subprocess.run([node, "--check", str(CARPETA / "app.js")], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    for js in sorted(CARPETA.glob("*.js")):
+        r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
+        assert r.returncode == 0, js.name + ": " + r.stderr
 
 
 def test_las_rutas_que_usa_la_web_app_existen_en_el_servidor(c):
-    js = (CARPETA / "app.js").read_text(encoding="utf-8")
+    js = "\n".join(p.read_text(encoding="utf-8") for p in sorted(CARPETA.glob("*.js")))
     rutas = {m for m in re.findall(r'api\("(?:GET|POST|PUT|DELETE)", "(/[a-z\-/]+)', js)}
-    assert {"/sesion", "/yo", "/buscar", "/cotizaciones/calcular", "/ventas", "/inventario", "/sesion/clave", "/inventario/sugerencias/aceptar"} <= rutas
+    assert {"/sesion", "/yo", "/buscar", "/cotizaciones/calcular", "/ventas", "/inventario", "/sesion/clave", "/inventario/sugerencias/aceptar",
+            "/pagos/pendientes", "/carteras/clientes", "/inventario/escanear", "/recepciones", "/pedidos", "/precios/propuesta", "/precios/aplicar",
+            "/codigos-externos", "/sat/resumen", "/facturacion/pendiente", "/usuarios", "/auditoria", "/negocio"} <= rutas
+    assert "/catalogo/pdf" in js and any(r.path == "/catalogo/pdf" for r in c.app.routes)
     existentes = {r.path for r in c.app.routes}
+    def coincide(base: str, e: str) -> bool:
+        # las rutas con parámetros ({nombre}, {id_}) valen para cualquier segmento; la web app arma el resto con +
+        patron = "^" + re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(e)) + "(/.*)?$"
+        return e == base or e.startswith(base + "/") or bool(re.match(patron, base))
     for ruta in rutas:
         base = ruta.rstrip("/")
-        assert any(e == base or e.startswith(base + "/") for e in existentes), ruta
+        assert any(coincide(base, e) for e in existentes), ruta
 
 
 def test_flujo_completo_con_la_misma_api(c):

@@ -33,7 +33,7 @@ Lo que hace el instalador cuando lo ejecutes en una caja:
 * Los **datos** viven en `%LOCALAPPDATA%\TlapOS\data`. El instalador deja ahí el catálogo y los precios iniciales **solo si no existen**, y **actualizar o desinstalar nunca los borra**. Para actualizar, ejecuta el instalador de la versión nueva encima.
 * Windows puede mostrar «SmartScreen / editor desconocido» porque el instalador no está firmado con un certificado de pago. Es normal: «Más información → Ejecutar de todos modos».
 
-Importante: este instalador es el programa **local** (cada caja con sus propios datos). Todavía **no se conecta al servidor** (fase pendiente F3').
+Al abrirlo por primera vez pregunta si trabajas **conectado al servidor** (recomendado) o solo con los datos de esa computadora. Conectado puede vender, guardar tickets y notas en PDF e importar/exportar archivos; los respaldos y el deshacer del catálogo se hacen en el servidor (se avisa en pantalla).
 
 ## 1b. Escritorio para Ubuntu
 

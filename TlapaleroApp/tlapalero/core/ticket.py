@@ -30,6 +30,26 @@ def _centrar(t: str, w: int) -> list[Linea]:
     return [(l.center(w).rstrip(), False) for l in (textwrap.wrap(t, w) or [""])]
 
 
+def lineas_extra(venta) -> tuple[list[str], list[str]]:
+    """(líneas de encabezado, líneas de pie) con el subrogado, la entrega a domicilio y el estado del pago, si aplican."""
+    enc, pie = [], []
+    if getattr(venta, "subrogado", ""):
+        enc.append(f"Subrogado: {venta.subrogado}")
+    if getattr(venta, "entrega", "mostrador") == "domicilio":
+        d = venta.direccion_entrega or {}
+        enc.append("ENVIO A DOMICILIO: " + (d.get("direccion", "") or "(sin direccion)"))
+        if d.get("referencia"):
+            enc.append("Ref.: " + d["referencia"])
+    if getattr(venta, "estado_pago", "pagado") != "pagado":
+        etiqueta = {"a_cuenta": "A CUENTA", "contra_entrega": "PAGO CONTRA ENTREGA", "pago_posterior": "PAGO POSTERIOR"}.get(venta.estado_pago, venta.estado_pago)
+        pie.append(etiqueta)
+        pie.append(f"Pagado: ${venta.pagado:,.2f}")
+        pie.append(f"SALDO PENDIENTE: ${venta.saldo:,.2f}")
+        if venta.fecha_promesa:
+            pie.append(f"Fecha prometida de pago: {venta.fecha_promesa}")
+    return enc, pie
+
+
 def _par(izq: str, der: str, w: int) -> str:
     izq = izq[: max(w - len(der) - 1, 0)]
     return izq + " " * max(w - len(izq) - len(der), 1) + der
@@ -66,7 +86,10 @@ def lineas_ticket(venta, negocio: dict, ancho_mm: int = 80) -> list[Linea]:
         out.append((fecha, False))
     if venta.cliente:
         out += [(l, False) for l in textwrap.wrap(f"Cliente: {venta.cliente}", w)]
-    out += [(f"Pago: {venta.pago}", False), (sep, False)]
+    out.append((f"Pago: {venta.pago}", False))
+    for linea in lineas_extra(venta)[0]:
+        out += [(l, False) for l in textwrap.wrap(linea, w)]
+    out.append((sep, False))
 
     if ancho_mm == 80:
         w_desc = w - 4 - 1 - 1 - 9 - 1 - 10                      # 22
@@ -95,6 +118,10 @@ def lineas_ticket(venta, negocio: dict, ancho_mm: int = 80) -> list[Linea]:
         out.append((_par(f"IVA {tasa * 100:g}% (incl.)", _dinero(round(venta.total - base, 2)), w), False))
     out.append((_par("TOTAL", _dinero(venta.total), w), True))
     out.append((sep2, False))
+    for linea in lineas_extra(venta)[1]:
+        out += [(l, True) for l in textwrap.wrap(linea, w)]
+    if lineas_extra(venta)[1]:
+        out.append((sep2, False))
     if venta.tipo == "factura" and venta.cliente_fiscal:
         out += [(l, True) for l, _ in _centrar("FACTURA SOLICITADA", w)]
         out += _centrar(f"RFC {venta.cliente_fiscal.get('rfc', '')}", w)

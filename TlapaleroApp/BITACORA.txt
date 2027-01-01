@@ -1303,3 +1303,97 @@ ENTRADA 017 · 2027-01-01 · Conexión del escritorio al servidor, paso 1: puert
 NO PROBADO (importante)
   Todavía no hay cliente: el escritorio sigue usando sus datos locales. Ventas/cotizaciones (objetos con estado),
   importar/exportar y las imágenes irán en los pasos siguientes. Nada de esto se probó con una GUI real contra servidor.
+
+ENTRADA 018 · 2027-01-01 · Escritorio conectado al servidor, paso 2: el cliente (core/remoto.py + pantalla de conexión)
+  - Al abrir el programa de escritorio se elige cómo trabajar: conectado al servidor (dirección, botón «Probar conexión») o
+    solo en esta computadora. Se guarda en <datos>/conexion.json; se cambia desde el inicio de sesión («Cambiar conexión…») o con
+    --servidor DIRECCION / --local / --cambiar-conexion.
+  - Conectado: catálogo, precios, inventario, pedidos/recepciones, códigos de barras externos, SAT, facturación (cortes),
+    sugerencias de stock, clientes/proveedores, usuarios, auditoría, datos del negocio y logo se LEEN y ESCRIBEN en el servidor
+    (mismos permisos y auditoría). El catálogo y los precios se leen de una copia local en <datos>/conectado/<servidor>/ que se
+    baja de nuevo cuando el servidor dice que cambió. La copia nunca se escribe hacia atrás. Barra de estado: «Conectado al servidor».
+  - Solo biblioteca estándar (urllib): el instalador de escritorio no necesita FastAPI.
+  - core/rpc_permitido.py (lista cerrada compartida). El servidor añade ventas (historial, cancelar, datos del negocio),
+    GET /rpc/atributo/... y el negocio dentro de /sync/base.
+  - Pruebas: tests/test_escritorio_conectado.py (11) con un servidor REAL por red local, incluida la ventana completa.
+NO TODAVÍA (se avisa con un mensaje claro, sin tocar nada)
+  Vender/cobrar, ticket y nota en PDF, importar/exportar (CSV, Excel, Intercambio), respaldos, generar el catálogo en PDF desde
+  el servidor y deshacer del catálogo. Las fotos de productos siguen siendo locales (Fase 2). No hay avisos en vivo (se
+  actualiza al hacer cambios o al refrescar). No se probó con una persona usando la GUI real ni por Wi-Fi.
+
+ENTRADA 019 · 2027-01-01 · Escritorio conectado al servidor, paso 3: vender, tickets, notas e importar/exportar
+  - Vender desde el escritorio conectado: «Confirmar venta» manda la cotización al servidor (POST /ventas) con un identificador
+    de solicitud; si falla por mala señal y se reintenta, NO se duplica. Si no alcanza la existencia el programa pregunta igual
+    que antes y reintenta con permiso. El inventario que baja es el del servidor; el programa se actualiza solo después.
+  - Ticket (PDF o texto, 58/80 mm) y nota de venta en PDF: se generan en el servidor y se guardan en la ruta elegida en ESTA
+    computadora. Cancelar ventas ya iba por /rpc.
+  - Importar/exportar (precios CSV, clientes, proveedores, códigos externos, pedidos CSV, auditoría, Intercambio, exportación de
+    facturas y corte de público general): POST /rpc/archivo. Lista cerrada ARCHIVOS en core/rpc_permitido.py. El archivo viaja en
+    base64; el servidor trabaja en una carpeta temporal propia, usa SOLO el nombre del archivo (nunca una ruta del cliente), limita
+    extensiones (.csv .xlsx .json .zip .txt) y tamaño (120 MB) y la borra al terminar. Mismos permisos y auditoría.
+  - Pruebas nuevas en tests/test_escritorio_conectado.py (18 en total, servidor real): venta baja inventario, reintento sin duplicar,
+    ticket/nota PDF y txt, cancelar regresa inventario, exportar/importar, rutas hostiles, sin sesión. Suite completa: 472 pasaron.
+NO TODAVÍA
+  Respaldos y restauración (se hacen en el servidor), deshacer del catálogo, generar catálogo en PDF desde el servidor, fotos de
+  productos (Fase 2). No se probó con una persona usando la GUI real por Wi-Fi ni con impresora térmica.
+
+ENTRADA 020 · 2027-01-01 · Fases 2 a 6 (fotos en el servidor, catálogo PDF, clientes con crédito/direcciones/subrogados, domicilio y pagos diferidos, pagos pendientes)
+  - Fase 2 · Fotos de productos en el SERVIDOR: carpeta <datos>/imagenes/<ABREV>/<ABREV><subtipo>.ext y AGREGADOS/<material>/<nombre>.*
+    (la crea el servidor al arrancar). GET /imagenes/indice, /imagenes/producto/{codigo}; PUT (solo root, auditado) /imagenes/subtipo/..
+    y /imagenes/agregada/.. con validación (Pillow, máx. 10 MB, se reduce a 1600 px). Escritorio conectado baja las fotos bajo demanda
+    a <datos>/imagenes_servidor. Android: la ficha del producto muestra la foto; el root puede subir/cambiar desde el teléfono.
+  - Fase 3 · POST /catalogo/pdf (normal | simplificado | lista, materiales, con/sin precios); uno a la vez (429 si hay otro en curso).
+    Android: botón «Generar catálogo en PDF» en Catálogo (espera hasta 10 min) y lo comparte.
+  - Fase 4 · Clientes: crédito (no_habilitado/habilitado/a_revision, solo por su propia acción, no por importación), hasta 3 direcciones
+    con enlace de mapa (coordenadas opcionales) y subrogados (personas autorizadas). Escritorio y Android.
+  - Fase 5 · Venta a domicilio (requiere cliente con dirección activa), contra entrega, anticipo (a cuenta) y pago posterior con fecha
+    promesa; exigen cliente con crédito. Cliente «a revisión» con pendientes: el servidor pide confirmación explícita. Ticket y nota
+    imprimen envío, subrogado, saldo y promesa. Escritorio y Android.
+  - Fase 6 · Pagos pendientes (clientes que nos deben / deudas a proveedores con costo y pagos parciales), anular pago solo root,
+    reexportar facturas ya exportadas («todas»). Esquema de base de datos 10 (migración automática). Escritorio y Android.
+  - Pruebas: suite Python completa (ver resultado al final de esta entrada); Android: ApiTest, ContratoTest y TemasTest pasan y la app
+    compila; APK TlapOS-0.5.0-prueba.apk (versionCode 5).
+NO PROBADO / NO HECHO
+  La aplicación WEB del servidor (servidor/web_app) NO tiene pantallas nuevas de estas fases. Las pantallas nuevas de Android
+  (Pagos, Carteras, Carrito, Catálogo) no se ejecutaron en un teléfono real ni hay pruebas de interfaz para ellas. Tampoco se probó
+  la foto/mapa en un teléfono, el PDF de catálogo con miles de productos, impresora térmica, Windows ni el .run en un servidor real.
+
+ENTRADA 021 · 2027-01-01 · Sin límite de intentos de ingreso y app web con las Fases 2 a 6
+  - Pedido: que no haya límite de intentos de ingreso, seguir guardando los registros, y llevar las novedades a la app web.
+  - Hecho: se quitó el bloqueo de cuenta (antes 5 fallos = 5 min) en core/usuarios.py, el límite por dirección del servidor
+    (antes 10 fallos/5 min → 429) y el tope de 3 intentos de la consola. Cada intento fallido SIGUE registrándose en la auditoría
+    (auth.login_fallido) y el contador intentos_fallidos se sigue llevando solo como dato. La columna bloqueado_hasta queda sin uso
+    (bloqueos viejos se ignoran). Riesgo asumido por el dueño: una contraseña débil se puede adivinar; usar contraseñas largas.
+  - App web (servidor/web_app/app.js): pestañas Clientes (crédito, hasta 3 direcciones con enlace de mapa, subrogados) y Pagos
+    (cobrar a clientes, costo y pagos a proveedores) solo desde el local; en Buscar: foto del producto (root sube/cambia),
+    catálogo en PDF, y en la venta cliente + envío a domicilio + estado de pago (contra entrega, anticipo, pago posterior) con
+    confirmación de crédito «a revisión». Se corrigió en h() el aplanado de listas anidadas (lo detectó la prueba en navegador).
+  - Pruebas: tests de usuarios/servidor/consola reescritos (25–40 intentos malos no bloquean y quedan en la auditoría);
+    tests/test_web_app.py acepta rutas con parámetros y exige las rutas nuevas. Prueba manual en Chrome real contra un servidor
+    real: 12 intentos malos seguidos y luego entra; cliente con dirección y mapa; venta a domicilio con pago posterior; cobro parcial;
+    foto y subida de foto. Suite Python completa: ver cifra en el README.
+NO PROBADO: la app web en un iPhone real, ni desde la VPN; la pestaña de catálogo PDF con catálogos grandes. Faltan en la web:
+  facturación, usuarios, precios y proveedores.
+
+ENTRADA 022 · 2027-01-01 · App web completa (paridad con Android)
+  - Pedido: terminar TODA la app web para subirla de una vez.
+  - Hecho (servidor/web_app): la web se dividió en app.js (núcleo, sesión, menú, Inicio, Vender/Cotizar, Cuenta con 6 temas) y pantallas
+    s_inventario.js, s_ventas.js, s_catalogo.js, s_personas.js, s_admin.js (el servidor solo sirve archivos s_*.js que existan).
+    Pantallas: Inicio (resumen, alertas, recordatorios) · Vender/Cotizar (cámara para escanear, cliente, domicilio, pago diferido,
+    foto, catálogo PDF) · Inventario (existencias con escaneo/alta/entrada/salida/conteo/mínimos, alertas, por pedir, pedidos,
+    ingreso de mercancía con notas obligatorias, sugerencias) · Ventas (filtros, detalle, cobros, ticket PDF/texto, nota PDF,
+    cancelar, anular cobro del root) · Pagos · Clientes y Proveedores (alta/edición con datos fiscales, crédito, direcciones con mapa,
+    subrogados, activar/desactivar) · Catálogo (explorar por material/tipo/medida, ficha, agregar al carrito, alta en inventario) ·
+    Precios (uno por uno y cambio masivo con vista previa y deshacer) · Códigos de fabricantes (alta, vincular, importar CSV con
+    simulación) · Claves SAT · Facturación (exportar zip, marcar, reexportar) · Usuarios y auditoría (root) · Negocio y logo (root).
+    Por la VPN solo se muestran Inicio, Cotizar, Inventario, Catálogo (lectura), Códigos de fabricantes y Cuenta.
+  - Pruebas: tests/test_web_app.py revisa la sintaxis de TODOS los .js, que las rutas que usan existan en el servidor, y que solo
+    se sirvan las pantallas s_*.js (no se sale de la carpeta). Prueba en Chrome real (iPhone simulado 390 px) contra un servidor real:
+    menú Más con todas las secciones, catálogo explorar/buscar/ficha, precios uno por uno y vista previa masiva, alta de código de
+    fabricante, clientes y proveedores nuevos, subpestañas de inventario, ventas, pagos, SAT, facturación (responde «no hay ventas por
+    exportar» sin ventas), usuarios, auditoría e integridad, guardar negocio (persiste tras recargar), temas, catálogo PDF (200, 428 KB),
+    y vista VPN simulada (oculta lo local). Sin errores de JavaScript. Suite Python: 495 pasan, 7 se omiten.
+NO PROBADO: en un iPhone real; por la VPN real; la cámara (BarcodeDetector exige HTTPS o localhost y no existe en todos los
+  iPhone/Safari: si no hay, se escribe el código); subir logo/foto desde el selector de archivos del teléfono; exportar facturas con
+  ventas reales desde la web (el servidor sí está probado); importar un CSV grande de códigos; cobrar/cancelar/registrar ingreso de
+  mercancía desde la web de punta a punta con datos reales del negocio.

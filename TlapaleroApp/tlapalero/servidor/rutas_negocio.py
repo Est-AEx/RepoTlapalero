@@ -11,6 +11,7 @@ import base64
 import dataclasses
 import json
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -30,6 +31,49 @@ class RenglonIn(BaseModel):
     cantidad: int = 1
 
 
+class CreditoIn(BaseModel):
+    estado: str
+    nota: str = ""
+
+
+class DireccionIn(BaseModel):
+    direccion: str
+    etiqueta: str = ""
+    referencia: str = ""
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+class SubrogadoIn(BaseModel):
+    nombre: str
+    telefono: str = ""
+    notas: str = ""
+
+
+class PagoIn(BaseModel):
+    monto: float
+    metodo: str = "efectivo"
+    nota: str = ""
+    solicitud_id: str = ""
+
+
+class PendienteIn(BaseModel):
+    fecha_promesa: Optional[str] = None
+    estado_pago: Optional[str] = None
+
+
+class CostoIn(BaseModel):
+    costo_total: Optional[float] = None
+    fecha_pago_aprox: Optional[str] = None
+
+
+class CatalogoPdfIn(BaseModel):
+    formato: str = "normal"                   # normal | simplificado | lista
+    materiales: Optional[list[str]] = None    # códigos de material; None = todos
+    mostrar_precios: bool = True
+    etiqueta: str = ""
+
+
 class VentaIn(BaseModel):
     items: list[RenglonIn]
     pago: str = "efectivo"
@@ -39,6 +83,14 @@ class VentaIn(BaseModel):
     factura: bool = False
     permitir_sin_existencia: bool = False
     solicitud_id: str = ""
+    entrega: str = "mostrador"
+    direccion_id: Optional[int] = None
+    estado_pago: str = "pagado"
+    anticipo: float = 0.0
+    metodo_anticipo: str = ""
+    fecha_promesa: Optional[str] = None
+    subrogado_id: Optional[int] = None
+    confirmar_credito: bool = False
 
 
 class CalculoIn(BaseModel):
@@ -188,6 +240,7 @@ class ExportarIn(BaseModel):
     desde: Optional[str] = None
     hasta: Optional[str] = None
     marcar: bool = False
+    todas: bool = False               # True = también las ya exportadas (reexportar sin límite)
     solicitud_id: str = ""
 
 
@@ -196,7 +249,7 @@ def _plano(x: Any) -> Any:
     """Dataclasses (Venta, Alerta…) y demás a JSON."""
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         d = {f.name: _plano(getattr(x, f.name)) for f in dataclasses.fields(x)}
-        for extra in ("folio_texto", "texto"):
+        for extra in ("folio_texto", "texto", "pendiente_de_pago", "exportada", "activa", "bruto", "vacio"):
             if hasattr(type(x), extra):
                 try:
                     d[extra] = getattr(x, extra)
@@ -382,6 +435,98 @@ def registrar(api, app, sesion_actual) -> None:
         r = correr(ctx, f)
         return archivo(r["ruta"], "application/pdf", "cotizacion.pdf")
 
+    _generando_catalogo = threading.Lock()
+
+    # ---------------------------------------------------- clientes: crédito, direcciones (mapa) y subrogados
+    @api.put("/clientes/{id_}/credito")
+    def cliente_credito(id_: int, d: CreditoIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.cambiar_credito(id_, d.estado, d.nota))
+
+    @api.get("/clientes/{id_}/direcciones")
+    def cliente_direcciones(id_: int, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.direcciones(id_))
+
+    @api.post("/clientes/{id_}/direcciones")
+    def cliente_direccion_nueva(id_: int, d: DireccionIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.direccion(app.clientes.agregar_direccion(id_, **d.model_dump())))
+
+    @api.put("/direcciones/{dir_id}")
+    def direccion_editar(dir_id: int, d: DireccionIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.actualizar_direccion(dir_id, **d.model_dump()))
+
+    @api.delete("/direcciones/{dir_id}")
+    def direccion_quitar(dir_id: int, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: (app.clientes.quitar_direccion(dir_id), {"ok": True})[1])
+
+    @api.get("/clientes/{id_}/subrogados")
+    def cliente_subrogados(id_: int, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.subrogados(id_))
+
+    @api.post("/clientes/{id_}/subrogados")
+    def cliente_subrogado_nuevo(id_: int, d: SubrogadoIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.subrogado(app.clientes.agregar_subrogado(id_, **d.model_dump())))
+
+    @api.put("/subrogados/{sub_id}")
+    def subrogado_editar(sub_id: int, d: SubrogadoIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.clientes.actualizar_subrogado(sub_id, **d.model_dump()))
+
+    @api.delete("/subrogados/{sub_id}")
+    def subrogado_quitar(sub_id: int, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: (app.clientes.quitar_subrogado(sub_id), {"ok": True})[1])
+
+    # ------------------------------------------------------------ pagos pendientes (clientes y proveedores)
+    @api.post("/ventas/{folio}/pagos")
+    def venta_pago(folio: int, d: PagoIn, ctx=Depends(sesion_actual)):
+        return una_vez(ctx, d.solicitud_id, lambda: app.ventas.registrar_pago(folio, d.monto, d.metodo, d.nota))
+
+    @api.put("/ventas/{folio}/pendiente")
+    def venta_pendiente(folio: int, d: PendienteIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.ventas.actualizar_pendiente(folio, d.fecha_promesa, d.estado_pago))
+
+    @api.delete("/pagos/{pago_id}")
+    def pago_anular(pago_id: int, motivo: str = "", ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.ventas.anular_pago(pago_id, motivo))
+
+    @api.get("/pagos/pendientes")
+    def pagos_pendientes(cliente_id: Optional[int] = None, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: {"clientes": app.pagos.deudas_clientes(cliente_id), "proveedores": app.pagos.deudas_proveedores(),
+                                    "resumen": app.pagos.resumen()})
+
+    @api.get("/pagos/proveedores")
+    def pagos_proveedores(proveedor_id: Optional[int] = None, todos: bool = False, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.pagos.deudas_proveedores(proveedor_id, solo_pendientes=not todos))
+
+    @api.get("/pedidos/{oid}/pago")
+    def pedido_pago(oid: int, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.pagos.ficha_orden(oid))
+
+    @api.put("/pedidos/{oid}/costo")
+    def pedido_costo(oid: int, d: CostoIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.pagos.fijar_costo(oid, d.costo_total, d.fecha_pago_aprox))
+
+    @api.post("/pedidos/{oid}/pagos")
+    def pedido_pagar(oid: int, d: PagoIn, ctx=Depends(sesion_actual)):
+        return una_vez(ctx, d.solicitud_id, lambda: app.pagos.pagar_orden(oid, d.monto, d.metodo, d.nota))
+
+    @api.post("/catalogo/pdf")
+    def catalogo_pdf(d: CatalogoPdfIn, ctx=Depends(sesion_actual)):
+        """Genera el catálogo/lista de precios en PDF en el servidor (con las fotos del servidor) y lo devuelve. Uno a la vez."""
+        if d.formato not in ("normal", "simplificado", "lista"):
+            raise HTTPException(400, "formato: normal, simplificado o lista")
+        if not _generando_catalogo.acquire(blocking=False):
+            raise HTTPException(429, "Ya se está generando un catálogo; espera a que termine e inténtalo de nuevo")
+        try:
+            def f():
+                app.exigir("catalogo.pdf")
+                ruta = Path(tempfile.mkdtemp()) / "catalogo.pdf"
+                app.generar_pdf(d.formato, materiales=[m.upper() for m in d.materiales] if d.materiales else None,
+                                etiqueta=d.etiqueta, mostrar_precios=d.mostrar_precios, salida=str(ruta))
+                return {"ruta": str(ruta)}
+            r = correr(ctx, f)
+        finally:
+            _generando_catalogo.release()
+        return archivo(r["ruta"], "application/pdf", f"catalogo_{d.formato}.pdf")
+
     @api.post("/pedidos/{oid}/cerrar")
     def cerrar_pedido(oid: int, d: MotivoIn, ctx=Depends(sesion_actual)):
         """Da el pedido por terminado aunque falte material (el proveedor ya no lo surtirá)."""
@@ -402,7 +547,9 @@ def registrar(api, app, sesion_actual) -> None:
         def f():
             cot = cotizacion(d.items)
             v = app.ventas.confirmar(cot, pago=d.pago, cliente=d.cliente, nota=d.nota, factura=d.factura, cliente_id=d.cliente_id,
-                                     permitir_sin_existencia=d.permitir_sin_existencia)
+                                     permitir_sin_existencia=d.permitir_sin_existencia, entrega=d.entrega, direccion_id=d.direccion_id,
+                                     estado_pago=d.estado_pago, anticipo=d.anticipo, metodo_anticipo=d.metodo_anticipo,
+                                     fecha_promesa=d.fecha_promesa, subrogado_id=d.subrogado_id, confirmar_credito=d.confirmar_credito)
             return {"venta": v, "alertas": [dataclasses.asdict(a) | {"texto": a.texto} for a in v.alertas]}
         return una_vez(ctx, d.solicitud_id, f)
 
@@ -573,7 +720,8 @@ def registrar(api, app, sesion_actual) -> None:
             d = c.obtener(id_)
             if nombre == "clientes":
                 falta, recom = c.faltantes_factura(d)
-                d = {**d, "falta_para_factura": falta, "recomendado_para_factura": recom}
+                d = {**d, "falta_para_factura": falta, "recomendado_para_factura": recom,
+                     "direcciones": c.direcciones(id_), "subrogados": c.subrogados(id_)}
             return d
         return correr(ctx, f)
 
@@ -623,7 +771,7 @@ def registrar(api, app, sesion_actual) -> None:
         base = Path(tempfile.mkdtemp()) / "exportacion"
         def f():
             if d.tipo == "facturas":
-                r = app.facturacion.exportar_facturas(base, d.formato, d.desde, d.hasta, True, d.marcar)
+                r = app.facturacion.exportar_facturas(base, d.formato, d.desde, d.hasta, not d.todas, d.marcar)
             elif d.tipo == "publico":
                 r = app.facturacion.exportar_publico_general(base, d.formato, d.desde, d.hasta, d.marcar)
             else:
@@ -702,3 +850,5 @@ def registrar(api, app, sesion_actual) -> None:
 
     from .rutas_rpc import registrar as _registrar_rpc
     _registrar_rpc(api, app, sesion_actual, correr, una_vez)
+    from .rutas_imagenes import registrar as _registrar_imagenes
+    _registrar_imagenes(api, app, sesion_actual, correr)

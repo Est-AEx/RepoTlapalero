@@ -85,7 +85,7 @@ En **Inventario**: *Pedidos realizados* (qué se pidió, a quién, qué falta y 
 
 - Sin usuarios el programa funciona como siempre. **Usuarios y seguridad** (consola: menú 22; GUI: página *Usuarios*) permite crear el usuario **root**, lo que activa el login.
 - Todos los usuarios tienen las funciones de trabajo; solo el root administra usuarios, ve la **auditoría** (quién hizo qué, cuándo, con antes/después), importa paquetes completos y fuerza cancelaciones de ventas ya exportadas. La auditoría está encadenada con hashes y se puede verificar.
-- Contraseñas con `scrypt`, bloqueo tras 5 intentos fallidos, cambio obligatorio de la contraseña temporal.
+- Contraseñas con `scrypt` y cambio obligatorio de la contraseña temporal. Sin límite de intentos de ingreso; cada fallo queda en la auditoría.
 - Si se olvida la contraseña del root: `python run_cli.py restablecer-root` (solo desde la computadora del negocio; queda en la auditoría).
 - **Emergencia total** (se perdieron la contraseña del root *y* las de los demás, o quieres empezar de cero con los usuarios): `python run_cli.py reiniciar-usuarios`. Pide escribir `BORRAR USUARIOS`, **guarda antes una copia de la base** en `respaldos/`, borra todos los usuarios y deja el programa sin login; después se vuelve a crear el root (menú 22 o `sembrar-root-provisional`). No toca inventario, ventas ni precios, y el reinicio queda anotado en la auditoría. Si usas el servidor, reinícialo después.
 - **Límite actual:** los permisos los aplica la aplicación; no protegen contra quien abra directamente los archivos de datos. La protección completa llega con el servidor (ver `BITACORA.txt`).

@@ -231,6 +231,26 @@ for _nombre in ("clientes", "proveedores"):
         "exportar": (f"{_ent}.exportar", _ent, dict(eid=lambda a, k, r=None: Path(str(a[0])).name,
                                                     detalle=lambda a, k, r: f"{r} registro(s)")),
     }
+INSTRUMENTADOS["clientes"].update({
+    "cambiar_credito": ("clientes.credito", "clientes", dict(eid=_primero, detalle=lambda a, k, r: f"crédito: {r['credito']}"
+                                                              + (f" ({r['credito_nota']})" if r.get("credito_nota") else ""))),
+    "agregar_direccion": ("clientes.direccion_agregar", "clientes", dict(eid=_primero, detalle=lambda a, k, r: f"dirección {r}")),
+    "actualizar_direccion": ("clientes.direccion_editar", "clientes", dict(eid=_primero, detalle=lambda a, k, r: f"dirección {r['id']}")),
+    "quitar_direccion": ("clientes.direccion_quitar", "clientes", dict(eid=_primero)),
+    "agregar_subrogado": ("clientes.subrogado_agregar", "clientes", dict(eid=_primero, detalle=lambda a, k, r: f"subrogado {r}")),
+    "actualizar_subrogado": ("clientes.subrogado_editar", "clientes", dict(eid=_primero, detalle=lambda a, k, r: f"subrogado {r['id']}")),
+    "quitar_subrogado": ("clientes.subrogado_quitar", "clientes", dict(eid=_primero)),
+})
+INSTRUMENTADOS["ventas"] = {**INSTRUMENTADOS.get("ventas", {}),
+    "registrar_pago": ("ventas.pago", "venta", dict(eid=_primero, detalle=lambda a, k, r: f"${a[1] if len(a) > 1 else k.get('monto')} · saldo ${r.saldo:,.2f}")),
+    "anular_pago": ("ventas.pago_anular", "venta", dict(root=True, eid=_primero)),
+    "actualizar_pendiente": ("ventas.pendiente_editar", "venta", dict(eid=_primero, detalle=lambda a, k, r: f"promesa {r.fecha_promesa} · {r.estado_pago}")),
+}
+INSTRUMENTADOS["pagos"] = {
+    "fijar_costo": ("pedidos.costo", "pedido", dict(eid=_primero, detalle=lambda a, k, r: f"costo ${r['costo_total']}")),
+    "pagar_orden": ("pedidos.pago", "pedido", dict(eid=_primero, detalle=lambda a, k, r: f"${a[1] if len(a) > 1 else k.get('monto')} · {r['estado_pago']}")),
+    "anular_pago_orden": ("pedidos.pago_anular", "pedido", dict(root=True, eid=_primero)),
+}
 INSTRUMENTADOS["recepciones"] = {
     "crear_orden": ("pedidos.crear", "pedido_proveedor", dict(eid=lambda a, k, r: f"#{r}", detalle=lambda a, k, r: f"pedido #{r}")),
     "orden_desde_lista": ("pedidos.crear", "pedido_proveedor", dict(eid=lambda a, k, r: f"#{r}", detalle=lambda a, k, r: f"pedido #{r} desde la lista de pedidos")),
@@ -257,6 +277,11 @@ INSTRUMENTADOS["codigos_externos"] = {
 INSTRUMENTADOS["marca"] = {
     "guardar_logo": ("negocio.logo", "negocio", dict(root=True, eid=lambda a, k, r=None: "logo", detalle=lambda a, k, r: f"logo nuevo ({r})")),
     "quitar_logo": ("negocio.logo_quitar", "negocio", dict(root=True, eid=lambda a, k, r=None: "logo", si=lambda a, k, r: bool(r))),
+}
+INSTRUMENTADOS["imagenes"] = {
+    "guardar_bytes": ("imagen.guardar", "imagen", dict(root=True, eid=lambda a, k, r=None: f"{a[0]}/{a[1]}", detalle=lambda a, k, r: str(r))),
+    "guardar_agregada_bytes": ("imagen.guardar_agregada", "imagen", dict(root=True, eid=lambda a, k, r=None: f"{a[0]}/{a[1]}",
+                                                                         detalle=lambda a, k, r: str(r))),
 }
 INSTRUMENTADOS["__app__"] = {
     "restaurar_respaldo": ("config.restaurar_respaldo", "config", dict(root=True, eid=lambda a, k, r=None: Path(str(a[0])).name)),

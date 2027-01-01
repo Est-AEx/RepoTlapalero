@@ -55,17 +55,13 @@ def test_login_correcto_e_incorrecto(srv):
     assert srv.get("/yo", headers=d["h"]).json()["usuario"] == "dueno"
 
 
-def test_la_cuenta_se_bloquea_y_tambien_por_el_servidor(srv):
-    for _ in range(5):
-        assert srv.post("/sesion", json={"usuario": "ana", "clave": "xxxxxxxx-1"}).status_code == 401
-    r = srv.post("/sesion", json={"usuario": "ana", "clave": CLAVE_ANA})
-    assert r.status_code == 401 and "bloqueada" in r.json()["detail"]
-
-
-def test_limite_de_intentos_por_direccion(srv):
-    for i in range(web.INTENTOS_POR_DIRECCION):
-        assert srv.post("/sesion", json={"usuario": f"nadie{i}", "clave": "mala-mala-1"}).status_code == 401
-    assert srv.post("/sesion", json={"usuario": "dueno", "clave": CLAVE}).status_code == 429
+def test_sin_limite_de_intentos_por_el_servidor(srv):
+    for i in range(40):
+        assert srv.post("/sesion", json={"usuario": "ana" if i % 2 else f"nadie{i}", "clave": "xxxxxxxx-1"}).status_code == 401
+    assert srv.post("/sesion", json={"usuario": "ana", "clave": CLAVE_ANA}).status_code == 200    # nunca se bloquea
+    with srv.app_.como(srv.app_.usuarios.login("dueno", CLAVE)):
+        fallos = [f for f in srv.app_.auditoria.listar(limite=999) if f["accion"] == "auth.login_fallido"]
+    assert len(fallos) == 40                                                                        # y todo queda registrado
 
 
 def test_dos_usuarios_a_la_vez_no_se_mezclan_y_la_sesion_global_no_se_toca(srv):

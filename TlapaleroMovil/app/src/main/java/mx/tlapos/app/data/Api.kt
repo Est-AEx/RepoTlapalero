@@ -77,7 +77,10 @@ class Api(
         }
     } catch (e: Exception) { if (cuerpo.isNotBlank()) cuerpo.take(200) else "Error $status" }
 
-    private suspend fun ejecutar(metodo: String, ruta: String, params: Map<String, Any?> = emptyMap(), cuerpo: String? = null): okhttp3.Response =
+    /** Para trabajos largos (generar un catálogo en PDF puede tardar minutos). */
+    private val httpLargo: OkHttpClient by lazy { http.newBuilder().readTimeout(10, TimeUnit.MINUTES).build() }
+
+    private suspend fun ejecutar(metodo: String, ruta: String, params: Map<String, Any?> = emptyMap(), cuerpo: String? = null, largo: Boolean = false): okhttp3.Response =
         withContext(Dispatchers.IO) {
             val rb = Request.Builder().url(url(ruta, params))
             token?.let { rb.header("Authorization", "Bearer $it") }
@@ -86,7 +89,7 @@ class Api(
                 "DELETE" -> if (cuerpo == null) rb.delete() else rb.delete(cuerpo.toRequestBody(JSON))
                 else -> rb.method(metodo, (cuerpo ?: "{}").toRequestBody(JSON))
             }
-            val r = try { http.newCall(rb.build()).execute() } catch (e: IOException) { throw SinConexion(e) }
+            val r = try { (if (largo) httpLargo else http).newCall(rb.build()).execute() } catch (e: IOException) { throw SinConexion(e) }
             if (r.isSuccessful) return@withContext r
             val texto = r.use { it.body?.string().orEmpty() }
             if (r.code == 401 && token != null && !ruta.startsWith("/sesion")) { alVencer(); throw SesionVencida() }
@@ -100,8 +103,8 @@ class Api(
         return try { JsonTlap.decodeFromString(ser, texto) } catch (e: Exception) { throw ApiError(500, "Respuesta no entendida: ${e.message?.take(120)}") }
     }
 
-    suspend fun bytes(metodo: String, ruta: String, params: Map<String, Any?> = emptyMap(), cuerpo: JsonElement? = null): ByteArray {
-        val r = ejecutar(metodo, ruta, params, cuerpo?.let { JsonTlap.encodeToString(JsonElement.serializer(), it) })
+    suspend fun bytes(metodo: String, ruta: String, params: Map<String, Any?> = emptyMap(), cuerpo: JsonElement? = null, largo: Boolean = false): ByteArray {
+        val r = ejecutar(metodo, ruta, params, cuerpo?.let { JsonTlap.encodeToString(JsonElement.serializer(), it) }, largo)
         return withContext(Dispatchers.IO) { r.use { it.body?.bytes() ?: ByteArray(0) } }
     }
 
@@ -158,11 +161,16 @@ class Api(
     suspend fun cotizacionPdf(l: List<Pair<String, Int>>): ByteArray =
         bytes("POST", "/cotizaciones/pdf", cuerpo = buildJsonObject { put("items", items(l)); put("pago", "efectivo") })
     suspend fun vender(l: List<Pair<String, Int>>, pago: String, solicitud: String, cliente: String = "", clienteId: Int? = null, nota: String = "",
-                       factura: Boolean = false, permitirSinExistencia: Boolean = false): ResultadoVenta =
+                       factura: Boolean = false, permitirSinExistencia: Boolean = false,
+                       entrega: String = "mostrador", direccionId: Int? = null, estadoPago: String = "pagado", anticipo: Double = 0.0,
+                       metodoAnticipo: String = "", fechaPromesa: String? = null, subrogadoId: Int? = null, confirmarCredito: Boolean = false): ResultadoVenta =
         send("POST", "/ventas", buildJsonObject {
             put("items", items(l)); put("pago", pago); put("cliente", cliente); put("nota", nota); put("factura", factura)
             put("permitir_sin_existencia", permitirSinExistencia); put("solicitud_id", solicitud)
             clienteId?.let { put("cliente_id", it) }
+            put("entrega", entrega); put("estado_pago", estadoPago); put("anticipo", anticipo); put("metodo_anticipo", metodoAnticipo)
+            put("confirmar_credito", confirmarCredito)
+            direccionId?.let { put("direccion_id", it) }; fechaPromesa?.let { put("fecha_promesa", it) }; subrogadoId?.let { put("subrogado_id", it) }
         })
     suspend fun ventas(desde: String? = null, hasta: String? = null, tipo: String? = null, canceladas: Boolean = true, limite: Int = 200): List<Venta> =
         get("/ventas", mapOf("desde" to desde, "hasta" to hasta, "tipo" to tipo, "canceladas" to canceladas, "limite" to limite))
@@ -246,6 +254,36 @@ class Api(
     suspend fun editarContacto(nombre: String, id: Int, datos: Map<String, String>): Contacto = send("PUT", "/carteras/$nombre/$id", JsonObject(datos.mapValues { JsonPrimitive(it.value) }))
     suspend fun activarContacto(nombre: String, id: Int, activo: Boolean): Ok = send("PUT", "/carteras/$nombre/$id/activo", obj("activo" to activo))
 
+    // ---- crédito, direcciones (mapa) y subrogados de los clientes
+    suspend fun cambiarCredito(id: Int, estado: String, nota: String = ""): Contacto = send("PUT", "/clientes/$id/credito", obj("estado" to estado, "nota" to nota))
+    suspend fun agregarDireccion(clienteId: Int, direccion: String, etiqueta: String = "", referencia: String = "", lat: Double? = null, lng: Double? = null): Direccion =
+        send("POST", "/clientes/$clienteId/direcciones", obj("direccion" to direccion, "etiqueta" to etiqueta, "referencia" to referencia, "lat" to lat, "lng" to lng))
+    suspend fun quitarDireccion(id: Int): Ok = send("DELETE", "/direcciones/$id")
+    suspend fun agregarSubrogado(clienteId: Int, nombre: String, telefono: String = "", notas: String = ""): Subrogado =
+        send("POST", "/clientes/$clienteId/subrogados", obj("nombre" to nombre, "telefono" to telefono, "notas" to notas))
+    suspend fun quitarSubrogado(id: Int): Ok = send("DELETE", "/subrogados/$id")
+
+    // ---- pagos pendientes (clientes y proveedores)
+    suspend fun pagosPendientes(): PagosPendientes = get("/pagos/pendientes")
+    suspend fun registrarPago(folio: Int, monto: Double, metodo: String, nota: String = ""): Venta =
+        send("POST", "/ventas/$folio/pagos", obj("monto" to monto, "metodo" to metodo, "nota" to nota, "solicitud_id" to nuevaSolicitud()))
+    suspend fun corregirPendiente(folio: Int, fechaPromesa: String?, estadoPago: String?): Venta =
+        send("PUT", "/ventas/$folio/pendiente", obj("fecha_promesa" to fechaPromesa, "estado_pago" to estadoPago))
+    suspend fun fijarCostoPedido(id: Int, costo: Double, fechaAprox: String?): DeudaProveedor = send("PUT", "/pedidos/$id/costo", obj("costo_total" to costo, "fecha_pago_aprox" to fechaAprox))
+    suspend fun pagarPedido(id: Int, monto: Double, metodo: String, nota: String = ""): DeudaProveedor =
+        send("POST", "/pedidos/$id/pagos", obj("monto" to monto, "metodo" to metodo, "nota" to nota, "solicitud_id" to nuevaSolicitud()))
+
+    // ---- fotos de productos (viven en el servidor) y catálogo en PDF
+    suspend fun imagenProducto(codigo: String): ByteArray = bytes("GET", "/imagenes/producto/$codigo")
+    /** Solo el root. ``material`` = 1.er carácter del código; ``subtipo`` = caracteres 2 y 3. */
+    suspend fun subirImagenProducto(material: String, subtipo: String, imagen: ByteArray): JsonObject =
+        send("PUT", "/imagenes/subtipo/$material/$subtipo", obj("imagen_base64" to java.util.Base64.getEncoder().encodeToString(imagen)))
+    suspend fun catalogoPdf(formato: String, materiales: List<String>?, mostrarPrecios: Boolean): ByteArray =
+        bytes("POST", "/catalogo/pdf", cuerpo = buildJsonObject {
+            put("formato", formato); put("mostrar_precios", mostrarPrecios)
+            materiales?.let { m -> putJsonArray("materiales") { m.forEach { add(JsonPrimitive(it)) } } }
+        }, largo = true)
+
     // =============================================================== SAT y facturación
     suspend fun catalogosSat(): CatalogosSat = get("/sat/catalogos")
     suspend fun resumenSat(): ResumenSat = get("/sat/resumen")
@@ -253,9 +291,9 @@ class Api(
     suspend fun fijarClaveSat(alcance: String, ref: String, clave: String, unidad: String = ""): Ok = send("PUT", "/sat/ajustes", obj("alcance" to alcance, "ref" to ref, "clave" to clave, "unidad" to unidad))
     suspend fun quitarClaveSat(alcance: String, ref: String): Ok = send("DELETE", "/sat/ajustes/$alcance/$ref")
     suspend fun pendienteFactura(desde: String? = null, hasta: String? = null): PendienteFactura = get("/facturacion/pendiente", mapOf("desde" to desde, "hasta" to hasta))
-    suspend fun exportarFacturacion(tipo: String, formato: String, desde: String?, hasta: String?, marcar: Boolean): ByteArray =
+    suspend fun exportarFacturacion(tipo: String, formato: String, desde: String?, hasta: String?, marcar: Boolean, todas: Boolean = false): ByteArray =
         bytes("POST", "/facturacion/exportar", cuerpo = buildJsonObject {
-            put("tipo", tipo); put("formato", formato); put("marcar", marcar)
+            put("tipo", tipo); put("formato", formato); put("marcar", marcar); put("todas", todas)
             desde?.let { put("desde", it) }; hasta?.let { put("hasta", it) }
             if (marcar) put("solicitud_id", nuevaSolicitud())
         })

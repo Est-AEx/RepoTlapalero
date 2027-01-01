@@ -212,7 +212,7 @@ El sistema calcula, con tus ventas reales, cuánto conviene tener de cada produc
 - **Mínimo sugerido**: cuándo pedir (lo que se vende mientras tu proveedor entrega + un margen de seguridad).
 - **Gran venta**: cuánto tener por si cae un pedido grande (el mínimo + una venta grande típica, sin pasar de lo que decidas gastar en mercancía).
 
-Dónde verlo: escritorio → **Inventario → Sugerencias de stock**; consola → Inventario y pedidos → Sugerencias de stock; celular (Android) → Inventario → Sugerencias de stock; web app del iPhone → pestaña **Stock**.
+Dónde verlo: escritorio → **Inventario → Sugerencias de stock**; consola → Inventario y pedidos → Sugerencias de stock; celular (Android) → Inventario → Sugerencias de stock; web app del iPhone → Inventario → Sugerencias.
 
 Cómo funciona (no es una red neuronal: con las pocas ventas de cada producto una red aprendería ruido; esto se explica con una frase):
 - Cuenta cuánto se vende por semana, dando más peso a lo reciente. **Las semanas en que el producto estuvo agotado no cuentan** (ahí no se vendió porque no había).
@@ -235,6 +235,22 @@ Aún no incluye estacionalidad (lluvias, diciembre…): necesita al menos un añ
 - El logo se sube desde Ajustes (Android, entrando como root) o desde Configuración en el escritorio. Se guarda en el servidor (`<datos>/negocio/logo.png`) y todos lo ven junto al nombre.
 - Sale **hasta arriba** del ticket en PDF (58 y 80 mm) y de la nota carta. El ticket de texto (`.txt`) no puede llevar imagen.
 - Los **temas** siguen siendo de cada quien (por dispositivo). Hay 9.
+
+## 6g. Programa de escritorio conectado al servidor
+
+Al abrir el programa de escritorio elige **«Conectarme al servidor del negocio»** y escribe la dirección (por ejemplo `192.168.1.4`); «Probar conexión» confirma que lo encuentra. Después inicias sesión con tu usuario. Lo que cambies (precios, inventario, pedidos, clientes, SAT, catálogo…) se guarda **en el servidor** y lo ven todos. Puedes cambiar de modo desde el inicio de sesión con «Cambiar conexión…».
+
+Conectado **sí** puedes vender/cobrar (baja el inventario del servidor), guardar tickets y notas en PDF en tu computadora, y importar/exportar archivos (precios, clientes, proveedores, facturas, Intercambio): el archivo se sube o se baja por la red y nunca se usan carpetas del servidor. Todavía **no**: respaldos/restauración (se hacen en el servidor), deshacer del catálogo y el catálogo en PDF (saldrá un aviso).
+
+## 6h. Fotos, catálogo PDF, crédito, domicilio y pagos pendientes
+
+- **Fotos**: el servidor guarda `imagenes/<ABREV>/<ABREV><subtipo>.jpg|png` y `imagenes/AGREGADOS/<material>/<nombre>.*`. Solo el root las sube (Android: ficha del producto → «Subir foto»; escritorio conectado igual). Las fotos se reducen a 1600 px.
+- **Catálogo en PDF**: se genera en el servidor (`POST /catalogo/pdf`), uno a la vez. Formatos: lista de precios, catálogo con fotos, simplificado.
+- **Clientes**: crédito (sin crédito / habilitado / a revisión), hasta 3 direcciones con mapa y personas autorizadas (subrogados).
+- **Ventas**: envío a domicilio, contra entrega, anticipo y pago posterior; las dos últimas requieren cliente con crédito. Un cliente «a revisión» con pendientes pide confirmación.
+- **Pagos pendientes**: lo que nos deben los clientes y lo que debemos a proveedores (costo del pedido y pagos parciales). Anular un pago es solo del root.
+- La app web (`/app/`) ya tiene TODAS las funciones de la app Android: inicio, vender/cotizar, inventario completo (con ingreso de mercancía), ventas y cobros, pagos pendientes, clientes y proveedores, catálogo, precios (masivo con deshacer), códigos de fabricantes, claves SAT, facturación, usuarios y auditoría, negocio y logo, y temas. Desde el local se ve todo; por la VPN solo cotizar, inventario, catálogo (lectura), códigos de fabricantes y cuenta.
+- **Sin límite de intentos de ingreso**: nadie se bloquea por equivocarse de contraseña; los intentos fallidos quedan en la auditoría (`auth.login_fallido`). Usa contraseñas largas.
 
 ## 7. Respaldos (lo que te salva)
 

@@ -41,7 +41,7 @@ def test_todas_las_paginas_abren(ventana, qt):
     for i in range(ventana.barra.count()):
         ventana.barra.setCurrentRow(i)
         espera(qt)
-    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Inventario", "Códigos de barras", "Carteras", "Productos", "Configuración", "Intercambio", "Claves SAT", "Usuarios", "Auditoría"]
+    assert list(ventana.pag) == ["Catálogo", "Precios", "Cotizar", "Ventas", "Pagos pendientes", "Inventario", "Códigos de barras", "Carteras", "Productos", "Configuración", "Intercambio", "Claves SAT", "Usuarios", "Auditoría"]
 
 
 def test_editar_precio_en_la_tabla_se_guarda(ventana, qt, app):
@@ -840,3 +840,75 @@ def test_nombre_y_logo_del_negocio_solo_los_edita_el_root(ventana, qt, app):
     with pytest.raises(ErrorAuth):
         app.ventas.guardar_datos_negocio(nombre="Robado")
     assert not ventana.lbl_logo.isHidden()                              # ana sí ve el logo
+
+
+# ------------------------------------------------------------------ fases 4 a 6 en la ventana
+def test_venta_a_domicilio_con_pago_a_cuenta_desde_la_gui(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.ventas as mv
+    monkeypatch.setattr(mv, "mostrar_alertas", lambda *a, **k: None)
+    preguntas = []
+    monkeypatch.setattr(mv, "confirmar", lambda parent, texto, *a, **k: preguntas.append(texto) or (texto.startswith("CRÉDITO") or "Crédito" in (a[0] if a else "")))
+    cid = app.clientes.crear(nombre="Don Luis")
+    app.clientes.cambiar_credito(cid, "a_revision")
+    did = app.clientes.agregar_direccion(cid, "Av. Reforma 100")
+    sid = app.clientes.agregar_subrogado(cid, "Pedro")
+    ventana.ir_a("Ventas")
+    p = ventana.pag["Ventas"]
+    p.ed_codigo.setText("0000")
+    p.agregar()
+    p.chk_domicilio.setChecked(True)
+    assert p.c_cliente.isVisible() and p.c_direccion.isVisible() and not p.ed_cliente.isVisible()
+    p.c_cliente.setCurrentIndex(p.c_cliente.findData(cid))
+    assert p.c_direccion.currentData() == did and p.c_subrogado.findData(sid) > 0
+    p.c_subrogado.setCurrentIndex(p.c_subrogado.findData(sid))
+    p.c_estado.setCurrentIndex(p.c_estado.findData("a_cuenta"))
+    assert p.sp_anticipo.isVisible() and p.ed_promesa.isVisible()
+    p.sp_anticipo.setValue(100)
+    p.confirmar()                                      # el crédito está a revisión: pregunta y (en la prueba) se acepta
+    v = app.ventas.obtener(1)
+    assert v.entrega == "domicilio" and v.subrogado == "Pedro" and v.estado_pago == "a_cuenta" and v.pagado == 100
+    assert any("CRÉDITO A REVISIÓN" in t for t in preguntas)
+    assert not p.chk_domicilio.isChecked() and p.c_estado.currentData() == "pagado"     # el formulario se limpia
+
+
+def test_pagina_de_pagos_pendientes_registra_y_muestra(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.pagos as mp
+    monkeypatch.setattr(mp, "avisar", lambda *a, **k: None)
+    cid = app.clientes.crear(nombre="Don Luis")
+    app.clientes.cambiar_credito(cid, "habilitado")
+    c = app.ventas.nueva()
+    c.agregar("0000", 1)
+    v = app.ventas.confirmar(c, cliente_id=cid, estado_pago="pago_posterior", fecha_promesa="2020-01-01", pago="tarjeta")
+    prov = app.proveedores.crear(nombre="Truper")
+    oid = app.recepciones.crear_orden([("0000", 3)], prov)
+    ventana.ir_a("Pagos pendientes")
+    p = ventana.pag["Pagos pendientes"]
+    p.refrescar()
+    assert p.t_cli.rowCount() == 1 and "VENCIDO" in p.t_cli.item(0, 8).text() and p.t_prov.rowCount() == 1
+    assert "sin costo" in p.resumen.text()
+    monkeypatch.setattr(mp, "_pedir_pago", lambda parent, titulo, maximo, metodo: (maximo, "tarjeta", "liquidó"))
+    p.t_cli.selectRow(0)
+    p.pago_cliente()
+    assert app.ventas.obtener(v.folio).estado_pago == "pagado" and p.t_cli.rowCount() == 0
+    monkeypatch.setattr(mp.QInputDialog, "getDouble", staticmethod(lambda *a, **k: (800.0, True)))
+    monkeypatch.setattr(mp.QInputDialog, "getText", staticmethod(lambda *a, **k: ("2099-05-01", True)))
+    p.t_prov.selectRow(0)
+    p.costo_pedido()
+    assert app.pagos.ficha_orden(oid)["costo_total"] == 800 and app.pagos.ficha_orden(oid)["fecha_pago_aprox"] == "2099-05-01"
+
+
+def test_ficha_del_cliente_cambia_credito_y_maneja_direcciones(ventana, qt, app, monkeypatch):
+    import tlapalero.gui.pages.carteras as mc
+    monkeypatch.setattr(mc, "avisar", lambda *a, **k: None)
+    cid = app.clientes.crear(nombre="Don Luis")
+    app.clientes.agregar_direccion(cid, "Calle 1", lat=19.4, lng=-99.1)
+    d = mc.DialogoFichaCliente(ventana, app.clientes, cid)
+    assert d.t_dir.rowCount() == 1 and "19.4" in d.t_dir.item(0, 2).text() and d.c_credito.currentData() == "no_habilitado"
+    d.c_credito.setCurrentIndex(d.c_credito.findData("habilitado"))
+    d.ed_nota.setText("paga puntual")
+    d.guardar_credito()
+    assert app.clientes.obtener(cid)["credito"] == "habilitado"
+    d.deleteLater()
+    ventana.ir_a("Carteras")
+    ventana.pag["Carteras"].refrescar()
+    assert "crédito: Habilitado" in ventana.pag["Carteras"].clientes.t.item(0, 5).text()

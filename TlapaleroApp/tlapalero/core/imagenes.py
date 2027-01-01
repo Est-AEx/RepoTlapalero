@@ -8,6 +8,8 @@ del prototipo (sin copiarlas) y las que agregue el usuario viven en su carpeta d
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
 import os
 import re
@@ -119,3 +121,116 @@ class BibliotecaImagenes:
         shutil.copy2(origen, destino)
         self.refrescar()
         return destino
+
+
+    # ------------------------------------------------- servidor: estructura, índice y subida por bytes
+    TAM_MAX = 10 * 1024 * 1024         # bytes que se aceptan al subir
+    LADO_MAX = 1600                    # px
+
+    @staticmethod
+    def _limpio(texto: str, largo: int = 80) -> str:
+        t = re.sub(r"[^A-Za-z0-9_.-]", "_", str(texto or "").strip()).strip("._")
+        return t[:largo]
+
+    def crear_estructura(self) -> list[str]:
+        """Crea (si faltan) las carpetas ``<MATERIAL>`` y ``AGREGADOS/<MATERIAL>`` de la carpeta propia. Devuelve las creadas."""
+        if self.carpeta_propia is None:
+            return []
+        creadas = []
+        base = self.carpeta_propia
+        base.mkdir(parents=True, exist_ok=True)
+        nombres = {self.carpeta_para_material(c) for c in self.cat.DIC_CATEGORIA}
+        for n in sorted(nombres):
+            for d in (base / n, base / "AGREGADOS" / n):
+                if not d.is_dir():
+                    d.mkdir(parents=True, exist_ok=True)
+                    creadas.append(str(d.relative_to(base)))
+        return creadas
+
+    def indice(self) -> dict:
+        """Lista de fotos disponibles + una huella (cambia cuando alguien sube o cambia una)."""
+        fotos = []
+        for material, subt in sorted(self.escanear().items()):
+            for st, info in sorted(subt.items()):
+                p = Path(info["ruta"])
+                fotos.append({"tipo": "subtipo", "material": material, "subtipo": st, "nombre": info["nombre"],
+                              "bytes": p.stat().st_size, "mtime": int(p.stat().st_mtime)})
+        for raiz in self.raices:
+            ag = raiz / "AGREGADOS"
+            if ag.is_dir():
+                for sub in sorted(os.listdir(ag)):
+                    if (ag / sub).is_dir():
+                        for f in sorted(os.listdir(ag / sub)):
+                            p = ag / sub / f
+                            if p.suffix.lower() in EXTENSIONES:
+                                fotos.append({"tipo": "agregada", "material": sub, "nombre": f,
+                                              "bytes": p.stat().st_size, "mtime": int(p.stat().st_mtime)})
+        h = hashlib.sha1(repr([(f["tipo"], f["material"], f.get("subtipo", ""), f["nombre"], f["bytes"], f["mtime"]) for f in fotos]).encode())
+        return {"version": h.hexdigest()[:12], "fotos": fotos}
+
+    def _normalizar(self, datos: bytes) -> tuple[bytes, str]:
+        if not datos:
+            raise ValueError("No se recibió ninguna imagen")
+        if len(datos) > self.TAM_MAX:
+            raise ValueError(f"La imagen pesa demasiado (máximo {self.TAM_MAX // 1024 // 1024} MB)")
+        from PIL import Image, ImageOps, UnidentifiedImageError
+        try:
+            with Image.open(io.BytesIO(datos)) as im:
+                im.load()
+                im = ImageOps.exif_transpose(im)
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            raise ValueError("El archivo no es una imagen válida (usa PNG, JPG, WEBP, GIF o BMP)") from None
+        if max(im.size) > self.LADO_MAX:
+            im.thumbnail((self.LADO_MAX, self.LADO_MAX), Image.LANCZOS)
+        out = io.BytesIO()
+        if im.mode in ("RGBA", "LA", "P") and ("transparency" in im.info or im.mode != "P"):
+            im.convert("RGBA").save(out, "PNG", optimize=True)
+            return out.getvalue(), ".png"
+        im.convert("RGB").save(out, "JPEG", quality=88, optimize=True)
+        return out.getvalue(), ".jpg"
+
+    def guardar_bytes(self, material_codigo: str, subtipo_codigo: str, datos: bytes) -> str:
+        """Guarda la foto de un producto (material + subtipo) con el nombre que el sistema espera. Devuelve el nombre del archivo."""
+        if self.carpeta_propia is None:
+            raise RuntimeError("No hay carpeta propia de imágenes configurada")
+        if material_codigo not in self.cat.DIC_CATEGORIA:
+            raise ValueError(f"Material no válido: {material_codigo}")
+        if not self.cat.es_subtipo_valido(subtipo_codigo):
+            raise ValueError(f"Subtipo no válido: {subtipo_codigo}")
+        crudo, ext = self._normalizar(datos)
+        carpeta_nombre = self.carpeta_para_material(material_codigo)
+        carpeta = self.carpeta_propia / carpeta_nombre
+        carpeta.mkdir(parents=True, exist_ok=True)
+        for viejo in carpeta.glob(f"*{subtipo_codigo}.*"):
+            if viejo.stem[-2:] == subtipo_codigo and viejo.suffix.lower() in EXTENSIONES:
+                viejo.unlink()
+        destino = carpeta / f"{carpeta_nombre}{subtipo_codigo}{ext}"
+        tmp = destino.with_suffix(ext + ".tmp")
+        tmp.write_bytes(crudo)
+        os.replace(tmp, destino)
+        self.refrescar()
+        return destino.name
+
+    def guardar_agregada_bytes(self, material: str, nombre_imagen: str, datos: bytes) -> str:
+        """Foto de un «código agregado»: ``AGREGADOS/<material>/<nombre_imagen>.<ext>`` (se crea la carpeta si falta)."""
+        if self.carpeta_propia is None:
+            raise RuntimeError("No hay carpeta propia de imágenes configurada")
+        mat, nom = self._limpio(material, 40), self._limpio(nombre_imagen)
+        if not mat or not nom:
+            raise ValueError("Falta el material o el nombre de la imagen")
+        crudo, ext = self._normalizar(datos)
+        carpeta = self.carpeta_propia / "AGREGADOS" / mat
+        carpeta.mkdir(parents=True, exist_ok=True)
+        for viejo in carpeta.iterdir():
+            if viejo.stem == nom and viejo.suffix.lower() in EXTENSIONES:
+                viejo.unlink()
+        destino = carpeta / f"{nom}{ext}"
+        tmp = destino.with_suffix(ext + ".tmp")
+        tmp.write_bytes(crudo)
+        os.replace(tmp, destino)
+        self.refrescar()
+        return destino.name
+
+    def ruta_subtipo(self, material_codigo: str, subtipo_codigo: str) -> Optional[str]:
+        info = self.obtener(material_codigo, subtipo_codigo)
+        return info["ruta"] if info else None

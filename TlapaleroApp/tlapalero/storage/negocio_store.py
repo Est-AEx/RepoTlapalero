@@ -140,6 +140,42 @@ CREATE TABLE IF NOT EXISTS proveedores (
     actualizado   TEXT NOT NULL
 );
 -- Sesiones del servidor: sobreviven a un reinicio (se guarda solo el hash del token, nunca el token).
+-- Fase 4: direcciones (hasta 3 por cliente, con coordenadas para el mapa) y subrogados (a quién se le vende en nombre del cliente)
+CREATE TABLE IF NOT EXISTS cliente_direcciones (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id  INTEGER NOT NULL REFERENCES clientes(id),
+    etiqueta    TEXT NOT NULL DEFAULT '',
+    direccion   TEXT NOT NULL,
+    referencia  TEXT NOT NULL DEFAULT '',
+    lat         REAL,
+    lng         REAL,
+    activo      INTEGER NOT NULL DEFAULT 1,
+    creado      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dir_cliente ON cliente_direcciones(cliente_id);
+CREATE TABLE IF NOT EXISTS cliente_subrogados (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id  INTEGER NOT NULL REFERENCES clientes(id),
+    nombre      TEXT NOT NULL,
+    telefono    TEXT NOT NULL DEFAULT '',
+    notas       TEXT NOT NULL DEFAULT '',
+    activo      INTEGER NOT NULL DEFAULT 1,
+    creado      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sub_cliente ON cliente_subrogados(cliente_id);
+-- Fase 5/6: pagos de ventas (anticipos, abonos, liquidación) y de pedidos a proveedores. Nunca se borran: se anulan.
+CREATE TABLE IF NOT EXISTS pagos (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo     TEXT NOT NULL,                         -- 'venta' | 'orden'
+    ref      INTEGER NOT NULL,                      -- folio de la venta o id del pedido
+    monto    REAL NOT NULL,
+    fecha    TEXT NOT NULL,
+    metodo   TEXT NOT NULL DEFAULT '',
+    nota     TEXT NOT NULL DEFAULT '',
+    usuario  TEXT NOT NULL DEFAULT '',
+    anulado  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pagos_ref ON pagos(tipo, ref);
 CREATE TABLE IF NOT EXISTS sesiones_servidor (
     token_hash TEXT PRIMARY KEY,
     usuario_id INTEGER NOT NULL,
@@ -272,6 +308,23 @@ class NegocioStore:
             if "gran_venta" not in {f["name"] for f in self.consultar("PRAGMA table_info(inventario)")}:
                 self.ejecutar("ALTER TABLE inventario ADD COLUMN gran_venta INTEGER")
             self.set_meta("esquema", "9")
+        if version < 10:                     # clientes con crédito, ventas a domicilio/con pago diferido, pedidos con costo, exportaciones
+            for tabla, col, ddl in (
+                    ("clientes", "credito", "TEXT NOT NULL DEFAULT 'no_habilitado'"),      # habilitado | no_habilitado | a_revision
+                    ("clientes", "credito_nota", "TEXT NOT NULL DEFAULT ''"),
+                    ("ventas", "entrega", "TEXT NOT NULL DEFAULT 'mostrador'"),            # mostrador | domicilio
+                    ("ventas", "direccion_json", "TEXT"),
+                    ("ventas", "estado_pago", "TEXT NOT NULL DEFAULT 'pagado'"),           # pagado | a_cuenta | contra_entrega | pago_posterior
+                    ("ventas", "fecha_promesa", "TEXT"),
+                    ("ventas", "subrogado", "TEXT NOT NULL DEFAULT ''"),
+                    ("ventas", "exportaciones", "INTEGER NOT NULL DEFAULT 0"),
+                    ("ordenes_compra", "costo_total", "REAL"),
+                    ("ordenes_compra", "fecha_pago_aprox", "TEXT")):
+                if col not in {f["name"] for f in self.consultar(f"PRAGMA table_info({tabla})")}:
+                    self.ejecutar(f"ALTER TABLE {tabla} ADD COLUMN {col} {ddl}")
+            if "exportada_en" in {f["name"] for f in self.consultar("PRAGMA table_info(ventas)")}:
+                self.ejecutar("UPDATE ventas SET exportaciones=1 WHERE exportada_en IS NOT NULL AND exportaciones=0")
+            self.set_meta("esquema", "10")
 
     def cerrar(self) -> None:
         with self._lock:

@@ -113,6 +113,18 @@ class PriceStore:
                 "INSERT INTO meta(clave, valor) VALUES(?,?) ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
                 (clave, valor))
 
+    def copiar_exacto(self, items: Iterable[tuple[str, float]]) -> None:
+        """Copia de lectura (escritorio conectado): deja EXACTAMENTE estos precios, sin tocar el historial."""
+        with self._lock:
+            self._con.execute("BEGIN")
+            try:
+                self._con.execute("DELETE FROM precios")
+                self._con.executemany("INSERT INTO precios(codigo, precio) VALUES(?,?)", [(c, float(p)) for c, p in items])
+                self._con.execute("COMMIT")
+            except BaseException:
+                self._con.execute("ROLLBACK")
+                raise
+
     def version(self) -> str:
         """Cambia cada vez que cambia algún precio (última entrada del historial + cantidad de precios)."""
         with self._lock:

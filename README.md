@@ -1,6 +1,6 @@
 # TlapOS · RepoTlapalero
 
-Sistema completo para una **tlapalería**: catálogo con códigos de barras, cotizaciones, inventario con alertas, pedidos a proveedores, ventas con IVA y descuento, tickets, claves SAT para facturar, usuarios con auditoría, un **servidor** para el negocio y una **app Android** nativa.
+Sistema completo para una **tlapalería**: catálogo con códigos de barras y fotos, cotizaciones, inventario con alertas, pedidos a proveedores, ventas con IVA y descuento (a domicilio, a cuenta o con pago posterior), pagos pendientes de clientes y proveedores, tickets, claves SAT para facturar, usuarios con auditoría, un **servidor** para el negocio, programas de **escritorio** (Windows/Ubuntu), una **app Android** nativa y una **app web** para iPhone y cualquier navegador.
 
 > El programa se llama **TlapOS** por omisión (el nombre se cambia en *Configuración → Apariencia*). El repo y las carpetas conservan el nombre «Tlapalero».
 
@@ -17,7 +17,7 @@ RepoTlapalero/
 ├── GUIA_SERVIDOR.md           ← copia de la guía de instalación del servidor (la original está en TlapaleroApp/despliegue/)
 ├── .gitattributes             ← las imágenes (jpg/jpeg/png) usan Git LFS
 │
-├── TlapaleroApp/              ← el programa en Python (núcleo + consola + GUI + servidor)
+├── TlapaleroApp/              ← el programa en Python (núcleo + consola + GUI + servidor + app web)
 │   ├── README.md              ← documentación detallada del programa
 │   ├── BITACORA.txt           ← misma bitácora (se mantiene idéntica a la de la raíz)
 │   ├── run_cli.py             ← arranca la consola
@@ -26,6 +26,7 @@ RepoTlapalero/
 │   ├── tlapalero/             ← el código (ver sección 3)
 │   ├── tests/                 ← pruebas automáticas
 │   ├── despliegue/            ← kit para instalar el servidor en Ubuntu Server
+│   ├── empaquetado/           ← instaladores: servidor (.run), escritorio Ubuntu/Windows y terminal (LEEME.md)
 │   └── data/                  ← datos de ejemplo/iniciales: config.json, precios, fotos de productos
 │
 └── TlapaleroMovil/            ← app nativa Android (Kotlin + Jetpack Compose)
@@ -55,7 +56,8 @@ RepoTlapalero/
 
 * **Consola y GUI comparten el mismo núcleo** (`core/` y `storage/`), por eso no pueden desincronizarse. Regla de oro: `core/` y `storage/` nunca importan `cli/` ni `gui/`.
 * **El servidor** expone ese mismo núcleo por una API HTTP. La app Android no guarda datos del negocio: todo vive en el servidor.
-* **Estado actual de la conexión:** hoy **solo la app Android y la API** usan el servidor. Los programas de escritorio (GUI y consola) todavía trabajan sobre sus propios datos locales; conectarlos al servidor es la fase pendiente **F3'** (con indicadores «Sincronizando…» / «Sin conexión»).
+* **Escritorio conectado al servidor:** la GUI de escritorio puede trabajar **contra el servidor** (diálogo «Cambiar conexión…» al iniciar sesión, o `--servidor DIRECCION`). Catálogo, precios, inventario, pedidos, clientes, usuarios, ventas, tickets y notas PDF, importar/exportar y pagos pendientes se leen y escriben en el servidor con los mismos permisos y auditoría; el catálogo y los precios se leen de una copia local que se baja sola cuando algo cambia. Sin conexión elegida, el programa sigue trabajando con sus datos locales como siempre. Detalle: `TlapaleroApp/empaquetado/LEEME.md` y `GUIA_SERVIDOR.md` §6g.
+* **App web:** el propio servidor sirve una app web (`http://SERVIDOR:8765/app/`) que usa la misma API; se instala en la pantalla de inicio del iPhone. Ver sección 5b.
 
 ---
 
@@ -118,7 +120,23 @@ Detalle de lo que hace cada bloque:
 * **Carteras:** clientes y proveedores, importar/exportar `.csv`, `.xlsx`, `.json`.
 * **Intercambio:** paquete `.zip` con configuración, precios, inventario, pedidos, carteras, datos del negocio y ventas; se puede simular antes de importar y siempre respalda el estado previo.
 * **Códigos de fabricantes:** biblioteca independiente (Truper, etc.) cargable por CSV/Excel; un código nunca se repite (un choque lanza alarma y no pisa lo existente).
-* **Apariencia:** 6 temas (claro, oscuro, medianoche, ferretería, bosque, contraste alto), tamaño de letra, margen y nombre del programa.
+* **Apariencia y negocio:** 9 temas (claro, oscuro, medianoche, ferretería, bosque, contraste alto, océano, atardecer, arena), tamaño de letra y margen por computadora. El **nombre del programa, los datos del negocio, el descuento por efectivo y el logo** los define **solo el root** en el servidor y se ven igual en todos los dispositivos.
+
+### Novedades (Fases 2 a 6)
+
+* **Fotos de productos en el servidor (Fase 2).** Viven en `<datos>/imagenes/<ABREV>/<ABREV><subtipo>.jpg|png` y en `imagenes/AGREGADOS/<material>/<nombre>.*` (el servidor crea las carpetas al arrancar). Una foto sirve para todos los productos del mismo material y subtipo. **Solo el root** sube o cambia fotos (escritorio conectado, Android y app web); se validan (máx. 10 MB) y se reducen a 1600 px. Los demás dispositivos las bajan bajo demanda.
+* **Catálogo en PDF desde el servidor (Fase 3).** `POST /catalogo/pdf`: lista de precios, catálogo con fotos o simplificado, de todos los materiales o de los que elijas, con o sin precios. Se genera uno a la vez (si hay otro en curso avisa). Botón en Android, app web y escritorio.
+* **Clientes con crédito, direcciones y subrogados (Fase 4).**
+  * *Crédito:* `sin crédito` (por omisión), `habilitado` o `a revisión`. Solo se cambia con su propia acción (no por importación) y queda en la auditoría.
+  * *Direcciones:* hasta **3 por cliente**, con etiqueta, referencia y coordenadas opcionales; un botón abre el punto en el mapa (Google Maps o la app de mapas del teléfono).
+  * *Subrogados:* personas autorizadas a recoger o pagar por el cliente.
+* **Ventas a domicilio y pagos diferidos (Fase 5).** Al vender se elige *mostrador* o **domicilio** (requiere cliente con dirección), y el pago puede ser *pagado ahora*, **contra entrega** (solo domicilio), **a cuenta** (anticipo + fecha en que pagará) o **pago posterior** (fecha promesa). Las dos últimas exigen un cliente con crédito. Un cliente *a revisión* con pendientes pide **confirmación explícita** antes de venderle a crédito. El ticket y la nota PDF imprimen el envío, quién recoge, lo pagado, el saldo y la fecha promesa.
+* **Pagos pendientes (Fase 6).**
+  * *Clientes que nos deben:* saldo por venta, lo vencido, cobros parciales (cada uno con fecha, forma de pago y nota).
+  * *Lo que debemos a proveedores:* se captura el **costo del pedido** y la fecha aproximada de pago, y se registran pagos parciales; avisa de pedidos recibidos sin costo.
+  * Anular un pago es solo del **root**. Los cobros y pagos son idempotentes (un reintento por mala señal no duplica).
+  * *Facturación:* ahora se pueden **reexportar** facturas ya exportadas («todas»), y la exportación avisa de las ventas que aún no están pagadas.
+* **Base de datos:** el esquema pasa a la **versión 10** y migra solo al abrir (se respalda antes).
 
 ### Estructura del código
 
@@ -130,10 +148,10 @@ tlapalero/
 ├── storage/          # config_store (JSON atómico + respaldos) · price_store · negocio_store (SQLite) · migrar
 ├── core/             # lógica SIN print/input: catalogo, gestion, precios, cotizacion, inventario, ventas,
 │                     #   factura, facturacion, ticket, sat, carteras, intercambio, usuarios, auditoria,
-│                     #   recepciones, codigos_externos, preferencias, barcodes, imagenes, pdf/
+│                     #   recepciones, codigos_externos, preferencias, barcodes, imagenes, pagos, remoto, rpc_permitido, pdf/
 ├── cli/              # menús de consola
 ├── gui/              # PySide6: páginas (pages/), temas, apariencia, escaneo
-├── servidor/         # web.py (app FastAPI, modos, control de origen) · rutas_negocio.py (API completa)
+├── servidor/         # web.py (app FastAPI, modos, control de origen) · rutas_negocio.py (API completa) · rutas_imagenes.py · rutas_rpc.py (escritorio conectado) · web_app/ (app web)
 └── recursos/         # configuración inicial
 ```
 
@@ -148,14 +166,14 @@ Carpeta de datos (por omisión `TlapaleroApp/data/`, o `TLAPALERO_DATOS`):
 | `negocio.db` | Inventario, pedidos, ventas, carteras, usuarios, auditoría (**no se sube a git**) |
 | `preferencias.json` | Apariencia, por computadora |
 | `respaldos/`, `salidas/` | Copias automáticas y PDFs generados (no se suben a git) |
-| `imagenes/` | Fotos de productos (Git LFS) |
+| `imagenes/` | Fotos de productos. En el servidor: `<ABREV>/<ABREV><subtipo>.ext` y `AGREGADOS/` (Git LFS en el repo; en el escritorio conectado se guardan copias en `imagenes_servidor/`) |
 
 Guardado automático (no existe «guardar y salir»), escritura atómica con recuperación desde el último respaldo válido, y deshacer en catálogo y precios.
 
 ### Seguridad
 
 * Sin usuarios, el programa funciona sin login. Con el usuario **root** se activa el login.
-* Contraseñas con `scrypt`, bloqueo tras 5 intentos fallidos, cambio obligatorio de contraseña temporal.
+* Contraseñas con `scrypt` y cambio obligatorio de contraseña temporal. **No hay límite de intentos de ingreso**: se puede intentar entrar las veces que sea (en la consola, el escritorio, el servidor, la app web y el teléfono) y ninguna cuenta ni dirección se bloquea. **Cada intento fallido sigue quedando en la auditoría** (`auth.login_fallido`), que el root puede revisar; ten en cuenta que sin límite una contraseña débil es adivinable, así que usa contraseñas largas.
 * Todos los usuarios operan; solo el root administra usuarios, ve la **auditoría** (encadenada con hashes y verificable), importa paquetes completos y fuerza cancelaciones de ventas ya exportadas.
 * **Root provisional:** `root` / `12345` es solo para el primer arranque. **Cámbialo de inmediato**; el servidor se niega a abrirse a la red mientras exista una contraseña provisional.
 * Límite: los permisos los aplica la aplicación; en modo de escritorio local no protegen contra quien abra directamente los archivos de datos. La protección completa llega con el servidor.
@@ -164,7 +182,7 @@ Guardado automático (no existe «guardar y salir»), escritura atómica con rec
 
 ## 4. Servidor
 
-Se arranca con `python -m tlapalero.servidor` (en producción lo maneja el servicio `tlapalero-servidor` de systemd). Ofrece inicio de sesión por token, ~75 rutas de API (inventario, ventas, pedidos, recepciones, precios, catálogo, carteras, SAT, facturación, usuarios, auditoría, códigos de fabricantes, cotizaciones…), aviso de cambios en tiempo real (WebSocket `/eventos`) y estado (`/salud`, `/estado`). Con el servidor encendido, la documentación interactiva está en `http://SERVIDOR:8765/docs`. Las operaciones que no deben repetirse llevan `solicitud_id` (reintento seguro).
+Se arranca con `python -m tlapalero.servidor` (en producción lo maneja el servicio `tlapalero-servidor` de systemd). Ofrece inicio de sesión por token, más de 100 rutas de API (inventario, ventas, pedidos, recepciones, precios, catálogo y su PDF, fotos, carteras con crédito/direcciones/subrogados, pagos pendientes, SAT, facturación, usuarios, auditoría, códigos de fabricantes, cotizaciones…), aviso de cambios en tiempo real (WebSocket `/eventos`) y estado (`/salud`, `/estado`). Con el servidor encendido, la documentación interactiva está en `http://SERVIDOR:8765/docs`. Las operaciones que no deben repetirse (ventas, cobros, pagos) llevan `solicitud_id` (reintento seguro). El escritorio conectado usa además `POST /rpc` y `POST /rpc/archivo` (lista cerrada de operaciones; el servidor nunca acepta rutas de archivos del cliente y `/rpc` no se permite desde la VPN).
 
 ### Modos del servidor
 
@@ -172,7 +190,7 @@ Se arranca con `python -m tlapalero.servidor` (en producción lo maneja el servi
 |---|---|---|
 | Quién entra | Solo la red del local | La red del local **y** la VPN |
 | Desde el local | Todo | Todo |
-| Desde la VPN | Rechazado | **Solo consultar, cotizar y mover inventario** (sin ventas, precios, facturación, carteras ni usuarios) |
+| Desde la VPN | Rechazado | **Solo consultar, cotizar, mover inventario y ver fotos** (sin ventas, cobros, precios, facturación, carteras, catálogo PDF ni usuarios) |
 | Desde internet | Rechazado | Rechazado |
 
 Se elige con `--modo` / `TLAPALERO_MODO`; el rango de la VPN con `--red-privada` / `TLAPALERO_RED_PRIVADA` (por omisión `100.64.0.0/10`, el de Tailscale; con WireGuard usa el tuyo). La clasificación es por **dirección de red**, no por usuario. Lo que llega por la VPN responde 403 con un mensaje claro.
@@ -180,6 +198,7 @@ Se elige con `--modo` / `TLAPALERO_MODO`; el rango de la VPN con `--red-privada`
 ### Instalación y respaldos
 
 * Guía paso a paso: `TlapaleroApp/despliegue/GUIA_SERVIDOR.md` (sistema operativo recomendado, instalar Ubuntu Server LTS, modos, red privada, primer arranque, respaldos, pruebas de aceptación, mantenimiento, qué hacer si algo falla).
+* Instalador de un solo archivo: `instalar-tlapos-servidor-<versión>.run` (se construye con `bash empaquetado/servidor/construir_instalador_servidor.sh` desde `TlapaleroApp`; ver `empaquetado/LEEME.md`).
 * Script: `sudo bash despliegue/instalar_servidor.sh [--modo local|red-privada] [--red-privada CIDR] [--simular]`; instala dependencias, servicio systemd, respaldo diario con temporizador, actualizaciones automáticas y cortafuegos (`ufw`).
 * Configuración: `/etc/tlapalero/servidor.env` (plantilla en `despliegue/servidor.env.ejemplo`).
 * Respaldos: `python -m tlapalero.respaldo crear | verificar | restaurar | limpiar` (copias consistentes con sumas de control, retención diaria/semanal/mensual, copias extra a USB/nube).
@@ -190,11 +209,25 @@ Se elige con `--modo` / `TLAPALERO_MODO`; el rango de la VPN con `--red-privada`
 
 ## 5. TlapaleroMovil (app Android)
 
-App **nativa** (Kotlin 2.0, Jetpack Compose, OkHttp, CameraX + ML Kit para escanear). Vende, cotiza, maneja inventario, pedidos e **Ingreso de pedidos con cámara**, catálogo, precios, códigos de fabricantes, carteras, SAT, facturación, usuarios y auditoría. No guarda datos del negocio en el teléfono: si no hay conexión, avisa y no deja vender. Cuando entra por la VPN (modo `red-privada`) oculta «Vender» y avisa que solo puede cotizar e inventariar.
+App **nativa** (Kotlin 2.0, Jetpack Compose, OkHttp, CameraX + ML Kit para escanear). Vende, cotiza, maneja inventario, pedidos e **Ingreso de pedidos con cámara**, catálogo (con **foto** del producto y botón de **catálogo en PDF**), precios, códigos de fabricantes, carteras (con **crédito, direcciones con mapa y subrogados**), SAT, facturación (con reexportar), usuarios y auditoría. En Vender elige **envío a domicilio** y el **estado de pago** (contra entrega, anticipo, pago posterior), y la sección **Pagos pendientes** lleva cobros y pagos a proveedores. El root puede subir la foto de un producto desde el teléfono. APK actual: **0.5.0** (`versionCode` 5). No guarda datos del negocio en el teléfono: si no hay conexión, avisa y no deja vender. Cuando entra por la VPN (modo `red-privada`) oculta «Vender» y avisa que solo puede cotizar e inventariar.
 
-Se queda en la computadora: editar la *estructura* del catálogo (materiales, tipos, medidas, colores) y generar el catálogo en PDF.
+Se queda en la computadora: editar la *estructura* del catálogo (materiales, tipos, medidas, colores).
 
 Uso, compilación del APK y pruebas: `TlapaleroMovil/GUIA_APP_ANDROID.md`. Herramientas de desarrollo en `TlapaleroMovil/tools/`: `generar_contrato.py` (captura respuestas reales del servidor como contratos de prueba), `generar_temas.py`, `servidor_pruebas.py`.
+
+### 5b. App web (iPhone y cualquier navegador)
+
+Se abre en `http://SERVIDOR:8765/app/` (en iPhone: Compartir → *Agregar a pantalla de inicio*). No guarda datos del negocio. Tiene las mismas funciones que la app Android. Abajo: **Inicio · Vender/Cotizar · Inventario · ☰ Más**.
+
+* **🏠 Inicio:** resumen del día, alertas de stock, recordatorios de pedidos a proveedores y accesos rápidos.
+* **🛒 Vender / 🔎 Cotizar:** busca por nombre, código o código de barras (📷 con la cámara si el navegador la permite), arma la cotización, ve la **foto** del producto (el root puede subirla), genera el **catálogo en PDF** y, en el local, registra la venta con **cliente, domicilio y estado de pago** (contra entrega, anticipo, pago posterior).
+* **📦 Inventario:** existencias (escanear, alta, entrada, salida, conteo, mínimos), alertas, por pedir, pedidos a proveedores, **ingreso de mercancía** (con nota obligatoria si hay diferencias) y sugerencias de stock.
+* **☰ Más → Ventas y clientes:** *Ventas* (filtros, detalle, ticket PDF o texto, nota, cobros, cancelar), *Pagos* (nos deben / debemos), *Clientes* (datos fiscales, crédito, direcciones con mapa, subrogados) y *Proveedores*.
+* **☰ Más → Productos:** *Catálogo* (explorar por material, tipo y medida, ficha con foto), *Precios* (uno por uno o cambio masivo con vista previa y deshacer) y *Códigos de fabricantes* (alta, vincular, importar CSV con simulación).
+* **☰ Más → Administración:** *Claves SAT*, *Facturación* (exportar para timbrar), *Usuarios y auditoría* (solo root) y *Negocio y logo* (solo root edita).
+* **👤 Cuenta:** cambiar contraseña, tema de pantalla (6 temas, por dispositivo) y salir.
+
+Por la VPN solo se ven Inicio, Cotizar, Inventario, Catálogo (solo lectura), Códigos de fabricantes y Cuenta; ventas, precios, facturas y usuarios requieren estar en el local. La cámara del navegador exige HTTPS o `localhost`; sin ella se escribe el código.
 
 ---
 
@@ -205,28 +238,31 @@ cd TlapaleroApp
 QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 ```
 
-* **Python:** 354 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
-* **Android:** 21 pruebas unitarias (API, contratos contra JSON reales del servidor, temas).
-* Cubren persistencia, errores, deshacer, consola, GUI sin pantalla, ventas/inventario, API completa, modos del servidor, respaldos y usuarios/auditoría.
+* **Python:** 495 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
+* **Android:** pruebas unitarias de API, contratos contra JSON reales del servidor y temas (`ApiTest`, `ContratoTest`, `TemasTest`).
+* **App web:** pruebas de que la sintaxis JavaScript es válida y de que cada ruta que usa existe en el servidor; además se recorrió a mano en un navegador real (iniciar sesión con muchos intentos fallidos, cliente con dirección, venta a domicilio con pago posterior, cobro parcial, foto y subida de foto).
+* Cubren persistencia, errores, deshacer, consola, GUI sin pantalla, ventas/inventario, API completa, modos del servidor, respaldos, usuarios/auditoría, escritorio conectado (con un servidor real por red local), fotos, crédito/direcciones/subrogados y pagos pendientes.
 
 ---
 
 ## 7. Estado honesto: qué está probado y qué no
 
-**Probado automáticamente:** núcleo, consola, GUI (sin pantalla), API, modos del servidor, contratos de la app Android, compilación del APK de depuración.
+**Probado automáticamente:** núcleo, consola, GUI (sin pantalla), API, modos del servidor, escritorio conectado a un servidor real por red local, fotos, crédito/direcciones/subrogados, ventas a domicilio y pagos, contratos de la app Android y compilación del APK de depuración. La app web se probó además en un navegador real.
 
 **No probado todavía:**
-* Instalación real en Ubuntu Server y funcionamiento con la red del local.
+* Instalación real en Ubuntu Server (ni el instalador `.run`) y funcionamiento con la red del local.
 * Tailscale / WireGuard reales (la dirección que ve el servidor debe ser la de la VPN; sin NAT de subredes ni nodos de salida).
-* El APK en un teléfono físico, incluida la cámara.
+* El APK en un teléfono físico (cámara, foto, mapa, carrito con domicilio, pagos pendientes). Las pantallas nuevas de Android no tienen pruebas de interfaz.
 * `PantallasTest` de Android (escrita pero nunca ejecutada: faltó descargar una dependencia de Robolectric).
-* La GUI de escritorio a mano en WSL/Windows.
+* La GUI de escritorio usada por una persona, en Windows y conectada por Wi-Fi; los compilados de Windows; la impresora térmica.
+* El catálogo en PDF con miles de productos; la app web en un iPhone real (cámara por HTTPS).
 
 **Pendiente:**
-* **F3':** conectar la GUI y la consola de escritorio al servidor.
 * Elegir y configurar la VPN definitiva.
+* Cambiar la contraseña del root provisional.
 * Confirmar los supuestos del descuento de 8 % en efectivo con el contador.
-* Pedidos fuera del paquete de intercambio.
+* Respaldos y restauración, y deshacer del catálogo, desde el escritorio conectado (hoy se hacen en el servidor).
+* Pantallas de facturación, precios y usuarios en la app web.
 * Consolidar los tres generadores de PDF (código repetido) en una clase base.
 
 ---
@@ -235,7 +271,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 
 * 34 combinaciones de subtipo con `¼ ½ ¾` no llevan código de barras de subtipo (Code128 solo admite ASCII; el prototipo tiene el mismo problema).
 * Sin devoluciones parciales: se cancela la venta completa.
-* Con escritorio local, SQLite admite un solo usuario a la vez; la multiusuario real llega con la fase F3'.
+* Con escritorio **local** (sin conectarse al servidor), SQLite admite un solo usuario a la vez; para trabajar varias personas a la vez se usa el escritorio conectado al servidor.
+* Sin límite de intentos de ingreso (decisión del dueño): la protección contra adivinar contraseñas es la auditoría y elegir contraseñas largas.
 * Las facturas son comprobantes internos, no CFDI.
 * El deshacer del catálogo vale solo durante la sesión (los respaldos cubren lo demás).
 
@@ -257,12 +294,22 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 | 008 | Pedidos realizados e «Ingreso de pedidos» |
 | 009 | API completa del servidor y app Android nativa |
 | 010 | Modos del servidor: local y red privada |
+| 011 | Empaquetado: instaladores de escritorio, servidor y APK |
+| 012 | Recuperación total de usuarios («reiniciar-usuarios») |
+| 013 | Notas de producto, icono, terminales SSH y servidor robusto |
+| 014 | App web para iPhone y navegadores |
+| 015 | Sugerencias de stock |
+| 016 | Fase 1: datos del negocio y logo solo del root, temas nuevos |
+| 017–019 | Escritorio conectado al servidor (pasos 1 a 3) |
+| 020 | Fases 2 a 6: fotos, catálogo PDF, crédito/direcciones/subrogados, domicilio y pagos diferidos, pagos pendientes |
+| 021 | Sin límite de intentos de ingreso y app web con las Fases 2 a 6 |
+| 022 | App web completa (paridad con Android) |
 
 ---
 
 ## 10. Por dónde empezar
 
 1. **Probar el programa en una PC:** sección 3 (instalar y correr `run_gui.py`).
-2. **Montar el servidor del local:** `TlapaleroApp/despliegue/GUIA_SERVIDOR.md`.
+2. **Montar el servidor del local:** `TlapaleroApp/despliegue/GUIA_SERVIDOR.md` (o el instalador `.run`).
 3. **Usar el teléfono:** `TlapaleroMovil/GUIA_APP_ANDROID.md`.
 4. **Entender qué se decidió y por qué:** `BITACORA.txt`.

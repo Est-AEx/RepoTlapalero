@@ -56,6 +56,7 @@ fun PantallaFacturacion(vm: AppVM) {
     var tipo by remember { mutableStateOf("facturas") }
     var formato by remember { mutableStateOf("xlsx") }
     var marcar by remember { mutableStateOf(false) }
+    var todas by remember { mutableStateOf(false) }
     var ocupado by remember { mutableStateOf(false) }
     var confirmar by remember { mutableStateOf(false) }
     val p = cargar(vm, desde, hasta) { it.pendienteFactura(desde.ifBlank { null }, hasta.ifBlank { null }) }
@@ -70,9 +71,10 @@ fun PantallaFacturacion(vm: AppVM) {
             Opciones(listOf("facturas" to "Facturas de clientes", "publico" to "Público en general"), tipo, { tipo = it })
             Opciones(listOf("xlsx" to "Excel", "csv" to "CSV"), formato, { formato = it }, Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(marcar, { marcar = it }); Text("  Marcar como exportadas (para no repetirlas)") }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(todas, { todas = it }); Text("  Incluir también las ya exportadas (reexportar)") }
             Boton(if (ocupado) "Generando…" else "Generar y compartir (.zip)", Modifier.fillMaxWidth().padding(top = 6.dp), habilitado = !ocupado) { if (marcar) confirmar = true else vm.accion(scope, { ocupado = it }) {
-                compartirArchivo(ctx, vm.api.exportarFacturacion(tipo, formato, desde.ifBlank { null }, hasta.ifBlank { null }, false), "facturacion.zip", "application/zip") } } } }
+                compartirArchivo(ctx, vm.api.exportarFacturacion(tipo, formato, desde.ifBlank { null }, hasta.ifBlank { null }, false, todas), "facturacion.zip", "application/zip") } } } }
     }
     if (confirmar) Confirmar("Marcar como exportadas", "Las ventas incluidas ya no volverán a salir en próximas exportaciones. ¿Continuar?", "Exportar y marcar", { confirmar = false
-        vm.accion(scope, { ocupado = it }) { compartirArchivo(ctx, vm.api.exportarFacturacion(tipo, formato, desde.ifBlank { null }, hasta.ifBlank { null }, true), "facturacion.zip", "application/zip") } }, { confirmar = false })
+        vm.accion(scope, { ocupado = it }) { compartirArchivo(ctx, vm.api.exportarFacturacion(tipo, formato, desde.ifBlank { null }, hasta.ifBlank { null }, true, todas), "facturacion.zip", "application/zip") } }, { confirmar = false })
 }

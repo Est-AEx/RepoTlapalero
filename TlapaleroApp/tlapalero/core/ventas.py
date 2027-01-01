@@ -27,6 +27,15 @@ class ErrorVenta(ValueError):
     pass
 
 
+class ErrorCreditoRevision(ErrorVenta):
+    """El cliente tiene el crédito «a revisión» y la venta deja un pago pendiente: hay que confirmar antes de seguir."""
+
+
+ESTADOS_PAGO = {"pagado": "Pagado", "a_cuenta": "A cuenta (anticipo)", "contra_entrega": "Contra entrega",
+                "pago_posterior": "Paga después (cliente especial)"}
+ENTREGAS = {"mostrador": "En mostrador", "domicilio": "Envío a domicilio"}
+
+
 @dataclass
 class Venta:
     folio: int
@@ -45,6 +54,15 @@ class Venta:
     corte_id: Optional[int] = None
     exportada_en: Optional[str] = None
     advertencias: list[str] = field(default_factory=list)   # solo al confirmar
+    entrega: str = "mostrador"                              # 'mostrador' | 'domicilio'
+    direccion_entrega: Optional[dict] = None                # dirección congelada al vender (solo domicilio)
+    estado_pago: str = "pagado"                             # ver ESTADOS_PAGO
+    fecha_promesa: Optional[str] = None                     # fecha prometida de pago (aproximada)
+    subrogado: str = ""                                     # a quién se le vendió en nombre del cliente
+    exportaciones: int = 0                                  # cuántas veces se exportó para facturar
+    pagos: list[dict] = field(default_factory=list)         # anticipos/abonos (no anulados)
+    pagado: float = 0.0
+    saldo: float = 0.0
 
     @property
     def activa(self) -> bool:
@@ -58,6 +76,10 @@ class Venta:
     def bruto(self) -> float:
         """Importe antes del descuento (con IVA incluido)."""
         return round(self.total + self.descuento, 2)
+
+    @property
+    def pendiente_de_pago(self) -> bool:
+        return self.activa and self.saldo > 0.004
 
     @property
     def exportada(self) -> bool:
@@ -103,7 +125,10 @@ class ServicioVentas:
     # --------------------------------------------------------------- confirmar
     def confirmar(self, cot, cliente: str = "", pago: str = "efectivo", nota: str = "",
                   permitir_sin_existencia: bool = False, factura: bool = False,
-                  cliente_id: Optional[int] = None) -> Venta:
+                  cliente_id: Optional[int] = None, entrega: str = "mostrador", direccion_id: Optional[int] = None,
+                  estado_pago: str = "pagado", anticipo: float = 0.0, metodo_anticipo: str = "",
+                  fecha_promesa: Optional[str] = None, subrogado_id: Optional[int] = None,
+                  confirmar_credito: bool = False) -> Venta:
         """``factura=True`` registra la venta como «Factura» (el cliente la pidió); exige un cliente de la
         cartera con RFC, razón social y código postal fiscal. Sin factura es «Público general»."""
         if not cot.items:
@@ -126,6 +151,35 @@ class ServicioVentas:
                                  + ", ".join(falta) + ". Complétalos en Clientes.")
             if recomendados:
                 advertencias.append("Faltan datos recomendados para el CFDI: " + ", ".join(recomendados))
+        entrega = (entrega or "mostrador").strip().lower()
+        estado_pago = (estado_pago or "pagado").strip().lower()
+        if entrega not in ENTREGAS:
+            raise ErrorVenta(f"Tipo de entrega desconocido: {entrega} (usa {', '.join(ENTREGAS)})")
+        if estado_pago not in ESTADOS_PAGO:
+            raise ErrorVenta(f"Estado de pago desconocido: {estado_pago} (usa {', '.join(ESTADOS_PAGO)})")
+        direccion_json, nombre_subrogado = None, ""
+        if entrega == "domicilio":
+            if cliente_fiscal is None:
+                raise ErrorVenta("Para un envío a domicilio elige un cliente (si no existe, créalo en ese momento)")
+            if direccion_id is None:
+                raise ErrorVenta("Elige la dirección de entrega del cliente (o agrégala)")
+            try:
+                dire = self.app.clientes.direccion(direccion_id)
+            except ValueError as e:
+                raise ErrorVenta(str(e))
+            if dire["cliente_id"] != cliente_id or not dire["activo"]:
+                raise ErrorVenta("Esa dirección no es una dirección activa de este cliente")
+            direccion_json = json.dumps(dire, ensure_ascii=False)
+        if subrogado_id is not None:
+            if cliente_fiscal is None:
+                raise ErrorVenta("Un subrogado necesita un cliente")
+            try:
+                sub = self.app.clientes.subrogado(subrogado_id)
+            except ValueError as e:
+                raise ErrorVenta(str(e))
+            if sub["cliente_id"] != cliente_id or not sub["activo"]:
+                raise ErrorVenta("Ese subrogado no pertenece a este cliente")
+            nombre_subrogado = sub["nombre"]
         tipo = "factura" if factura else "publico"
         pago = (pago or "efectivo").strip().lower()
         if pago not in FORMAS_PAGO:
@@ -152,14 +206,41 @@ class ServicioVentas:
         desc_item = [round(i["cantidad"] * i["precio_unitario"] * tasa_desc, 2) for i in cot.items]
         descuento = round(sum(desc_item), 2)
         total = round(sum(i["cantidad"] * i["precio_unitario"] for i in cot.items) - descuento, 2)
+        anticipo = round(float(anticipo or 0), 2)
+        promesa = self._fecha_promesa(fecha_promesa)
+        if estado_pago == "pagado":
+            anticipo, promesa = 0.0, None
+        else:
+            if anticipo < 0 or anticipo >= total:
+                raise ErrorVenta("El anticipo debe ser mayor o igual a 0 y menor al total de la venta")
+            if estado_pago == "a_cuenta" and anticipo <= 0:
+                raise ErrorVenta("Una venta «a cuenta» necesita un anticipo mayor a 0")
+            if estado_pago == "contra_entrega" and entrega != "domicilio":
+                raise ErrorVenta("«Contra entrega» solo aplica a envíos a domicilio")
+            if estado_pago in ("a_cuenta", "pago_posterior") and promesa is None:
+                raise ErrorVenta("Escribe la fecha aproximada en que se pagará el resto (AAAA-MM-DD)")
+            if estado_pago in ("a_cuenta", "pago_posterior") and cliente_fiscal is None:
+                raise ErrorVenta("Un pago diferido necesita un cliente de la cartera")
+            credito = (cliente_fiscal or {}).get("credito", "no_habilitado")
+            if estado_pago in ("a_cuenta", "pago_posterior") and credito == "no_habilitado":
+                raise ErrorVenta(f"{cliente_fiscal['nombre']} no tiene el crédito habilitado: no se le puede dejar un pago pendiente. "
+                                 "Cámbialo en la cartera de clientes o cobra el total.")
+            if credito == "a_revision":
+                if not confirmar_credito:
+                    raise ErrorCreditoRevision(f"CRÉDITO A REVISIÓN: el crédito de {cliente_fiscal['nombre']} está a revisión y esta venta "
+                                               f"deja ${total - anticipo:,.2f} pendiente de pago.")
+                advertencias.append(f"Crédito a revisión: quedan ${total - anticipo:,.2f} pendientes de {cliente_fiscal['nombre']}.")
         alertas: dict[str, Alerta] = {}
         with self.db.transaccion():
             cur = self.db.ejecutar(
-                "INSERT INTO ventas(fecha, total, descuento, cliente, pago, nota, tipo, cliente_id, cliente_json) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO ventas(fecha, total, descuento, cliente, pago, nota, tipo, cliente_id, cliente_json, entrega, direccion_json, "
+                "estado_pago, fecha_promesa, subrogado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ahora(), total, descuento, cliente.strip(), pago, nota.strip(), tipo, cliente_id,
-                 json.dumps(cliente_fiscal, ensure_ascii=False) if cliente_fiscal else None))
+                 json.dumps(cliente_fiscal, ensure_ascii=False) if cliente_fiscal else None,
+                 entrega, direccion_json, estado_pago, promesa, nombre_subrogado))
             folio = cur.lastrowid
+            if anticipo > 0:
+                self._insertar_pago("venta", folio, anticipo, (metodo_anticipo or pago), "anticipo")
             for i, d in zip(cot.items, desc_item):
                 self.db.ejecutar(
                     "INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal, descuento) "
@@ -188,10 +269,16 @@ class ServicioVentas:
         items = [dict(f) for f in self.db.consultar(
             "SELECT codigo, descripcion, cantidad, precio, subtotal, descuento FROM venta_items WHERE folio=? ORDER BY id",
             (folio,))]
+        pagos = self.pagos_de("venta", folio)
+        pagado = round(sum(p["monto"] for p in pagos), 2)
+        saldo = 0.0 if v["estado_pago"] == "pagado" else max(0.0, round(v["total"] - pagado, 2))
         return Venta(v["folio"], v["fecha"], v["total"], v["cliente"], v["pago"], v["nota"], v["estado"], items,
                      descuento=v["descuento"], tipo=v["tipo"], cliente_id=v["cliente_id"],
                      cliente_fiscal=json.loads(v["cliente_json"]) if v["cliente_json"] else None,
-                     corte_id=v["corte_id"], exportada_en=v["exportada_en"])
+                     corte_id=v["corte_id"], exportada_en=v["exportada_en"], entrega=v["entrega"],
+                     direccion_entrega=json.loads(v["direccion_json"]) if v["direccion_json"] else None,
+                     estado_pago=v["estado_pago"], fecha_promesa=v["fecha_promesa"], subrogado=v["subrogado"],
+                     exportaciones=v["exportaciones"], pagos=pagos, pagado=v["total"] if v["estado_pago"] == "pagado" else pagado, saldo=saldo)
 
     def listar(self, desde=None, hasta=None, incluir_canceladas: bool = True, limite: int = 500,
                tipo: Optional[str] = None) -> list[Venta]:
@@ -205,6 +292,104 @@ class ServicioVentas:
             params.append(tipo)
         sql += " ORDER BY folio DESC LIMIT ?"
         return [self.obtener(f["folio"]) for f in self.db.consultar(sql, params + [limite])]
+
+    # ------------------------------------------------------------------- pagos
+    @staticmethod
+    def _fecha_promesa(valor) -> Optional[str]:
+        if valor in (None, ""):
+            return None
+        t = valor.isoformat() if isinstance(valor, (date, datetime)) else str(valor).strip()
+        try:
+            datetime.strptime(t[:10], "%Y-%m-%d")
+        except ValueError:
+            raise ErrorVenta(f"Fecha no válida: {t} (usa AAAA-MM-DD)") from None
+        return t[:10]
+
+    def _usuario(self) -> str:
+        s = getattr(self.app, "sesion", None)
+        return getattr(s, "usuario", "") or ""
+
+    def _insertar_pago(self, tipo: str, ref: int, monto: float, metodo: str, nota: str = "") -> int:
+        return self.db.ejecutar("INSERT INTO pagos(tipo, ref, monto, fecha, metodo, nota, usuario) VALUES(?,?,?,?,?,?,?)",
+                                (tipo, ref, round(monto, 2), ahora(), (metodo or "").strip(), (nota or "").strip(), self._usuario())).lastrowid
+
+    def pagos_de(self, tipo: str, ref: int) -> list[dict]:
+        return [dict(f) for f in self.db.consultar("SELECT * FROM pagos WHERE tipo=? AND ref=? AND anulado=0 ORDER BY id", (tipo, ref))]
+
+    def registrar_pago(self, folio: int, monto: float, metodo: str = "efectivo", nota: str = "") -> Venta:
+        """Abono o liquidación de una venta con pago pendiente. Al llegar el saldo a 0 la venta queda «pagada»."""
+        v = self.obtener(folio)
+        if not v.activa:
+            raise ErrorVenta(f"La venta {v.folio_texto} está cancelada")
+        if v.saldo <= 0.004:
+            raise ErrorVenta(f"La venta {v.folio_texto} no tiene saldo pendiente")
+        monto = round(float(monto), 2)
+        if monto <= 0:
+            raise ErrorVenta("El monto del pago debe ser mayor a 0")
+        if monto > v.saldo + 0.004:
+            raise ErrorVenta(f"El pago (${monto:,.2f}) es mayor que el saldo (${v.saldo:,.2f})")
+        metodo = (metodo or "efectivo").strip().lower()
+        if metodo not in FORMAS_PAGO:
+            raise ErrorVenta(f"Forma de pago desconocida: {metodo} (usa {', '.join(FORMAS_PAGO)})")
+        with self.db.transaccion():
+            self._insertar_pago("venta", folio, monto, metodo, nota)
+            if round(v.saldo - monto, 2) <= 0.004:
+                self.db.ejecutar("UPDATE ventas SET estado_pago='pagado', fecha_promesa=NULL WHERE folio=?", (folio,))
+        return self.obtener(folio)
+
+    def anular_pago(self, pago_id: int, motivo: str = "") -> Venta:
+        """Anula un pago registrado por error (no se borra: queda marcado). La venta vuelve a tener saldo."""
+        f = self.db.uno("SELECT * FROM pagos WHERE id=? AND tipo='venta'", (pago_id,))
+        if f is None or f["anulado"]:
+            raise ErrorVenta(f"No existe el pago {pago_id} (o ya estaba anulado)")
+        v = self.obtener(f["ref"])
+        with self.db.transaccion():
+            self.db.ejecutar("UPDATE pagos SET anulado=1, nota=nota||? WHERE id=?", (f" [anulado: {motivo.strip()}]", pago_id))
+            restante = round(sum(p["monto"] for p in self.pagos_de("venta", v.folio)), 2)
+            if v.estado_pago == "pagado" and restante < v.total - 0.004:
+                # una venta que ya estaba «pagada» vuelve a quedar «a cuenta» con lo que reste pagado
+                self.db.ejecutar("UPDATE ventas SET estado_pago='a_cuenta' WHERE folio=?", (v.folio,))
+        return self.obtener(f["ref"])
+
+    def actualizar_pendiente(self, folio: int, fecha_promesa=None, estado_pago: Optional[str] = None) -> Venta:
+        """Corrige los datos de una venta con pago pendiente (fecha prometida, o pasar entre a cuenta / contra entrega / paga después)."""
+        v = self.obtener(folio)
+        if not v.pendiente_de_pago:
+            raise ErrorVenta(f"La venta {v.folio_texto} no tiene pago pendiente")
+        sets, params = [], []
+        if fecha_promesa is not None:
+            sets.append("fecha_promesa=?")
+            params.append(self._fecha_promesa(fecha_promesa))
+        if estado_pago is not None:
+            estado_pago = estado_pago.strip().lower()
+            if estado_pago not in ESTADOS_PAGO or estado_pago == "pagado":
+                raise ErrorVenta("Para marcar como pagada registra el pago que falta")
+            if estado_pago == "contra_entrega" and v.entrega != "domicilio":
+                raise ErrorVenta("«Contra entrega» solo aplica a envíos a domicilio")
+            sets.append("estado_pago=?")
+            params.append(estado_pago)
+        if sets:
+            self.db.ejecutar(f"UPDATE ventas SET {', '.join(sets)} WHERE folio=?", params + [folio])
+        return self.obtener(folio)
+
+    def pendientes_de_cobro(self, cliente_id: Optional[int] = None) -> list[dict]:
+        """Ventas activas con saldo: quién debe, cuánto, desde cuándo y para cuándo prometió pagar."""
+        hoy = date.today().isoformat()
+        sql, params = "SELECT folio FROM ventas WHERE estado='activa' AND estado_pago<>'pagado'", []
+        if cliente_id is not None:
+            sql += " AND cliente_id=?"
+            params.append(cliente_id)
+        out = []
+        for f in self.db.consultar(sql + " ORDER BY COALESCE(fecha_promesa,'9999'), folio", params):
+            v = self.obtener(f["folio"])
+            if v.saldo > 0.004:
+                out.append({"folio": v.folio, "folio_texto": v.folio_texto, "fecha": v.fecha, "cliente": v.cliente,
+                            "cliente_id": v.cliente_id, "total": v.total, "pagado": v.pagado, "saldo": v.saldo,
+                            "estado_pago": v.estado_pago, "entrega": v.entrega, "fecha_promesa": v.fecha_promesa,
+                            "vencido": bool(v.fecha_promesa and v.fecha_promesa < hoy), "subrogado": v.subrogado,
+                            "pagos": [{"fecha": p["fecha"], "monto": p["monto"], "metodo": p["metodo"], "nota": p["nota"]} for p in v.pagos],
+                            "exportada": v.exportada})
+        return out
 
     # ---------------------------------------------------------------- cancelar
     def cancelar(self, folio: int, motivo: str = "", forzar: bool = False) -> Venta:

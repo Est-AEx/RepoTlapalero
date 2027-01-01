@@ -9,7 +9,7 @@ header img.logo { height:28px; max-width:80px; object-fit:contain; border-radius
 header small { font-weight:500; opacity:.8; }
 main { flex:1; padding:12px 12px 90px; max-width:720px; width:100%; margin:0 auto; }
 nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--linea); display:flex; padding-bottom:env(safe-area-inset-bottom); z-index:6; }
-nav button { flex:1; border:0; background:none; padding:12px 4px; font-size:14px; color:var(--suave); }
+nav button { flex:1; border:0; background:none; padding:12px 2px; font-size:12px; color:var(--suave); }
 nav button.act { color:var(--texto); font-weight:700; box-shadow:inset 0 3px 0 var(--marca-osc); }
 .tarjeta { background:var(--tarjeta); border:1px solid var(--linea); border-radius:12px; padding:12px; margin:0 0 10px; }
 h2 { font-size:18px; margin:4px 0 8px; } h3 { font-size:16px; margin:0 0 6px; }
@@ -41,3 +41,29 @@ button.btn:disabled { opacity:.5; }
 .hoja { background:var(--fondo); width:100%; max-width:720px; max-height:90vh; overflow:auto; border-radius:16px 16px 0 0; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
 .login { max-width:380px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 40px) 18px 20px; }
 .login h1 { text-align:center; margin:0 0 4px; } .login p { text-align:center; margin:0 0 18px; color:var(--suave); }
+
+/* ---- temas (solo de este dispositivo) ---- */
+:root[data-tema="claro"] { --fondo:#f2f4f7; --marca:#4a90d9; --marca-osc:#2563a8; --linea:#d8dee8; --suave:#5b6573; }
+:root[data-tema="oscuro"] { --fondo:#15181d; --tarjeta:#1f242b; --texto:#e8ecf1; --suave:#9aa5b1; --marca:#3b82c4; --marca-osc:#7cb7ee; --linea:#2f3742; --ok:#6fcf74; --aviso:#e0a040; --mal:#f07b7b; }
+:root[data-tema="bosque"] { --fondo:#eef4ec; --marca:#5fa35f; --marca-osc:#2f6b2f; --linea:#cfdcc9; }
+:root[data-tema="oceano"] { --fondo:#e9f3f6; --marca:#4fb3c8; --marca-osc:#1b7a8e; --linea:#c9e0e7; }
+:root[data-tema="contraste"] { --fondo:#fff; --texto:#000; --suave:#222; --marca:#ffd400; --marca-osc:#000; --linea:#000; --tarjeta:#fff; }
+:root[data-tema="oscuro"] input, :root[data-tema="oscuro"] select, :root[data-tema="oscuro"] textarea { background:#262c34; color:var(--texto); }
+:root[data-tema="oscuro"] nav, :root[data-tema="oscuro"] button.btn.sec, :root[data-tema="oscuro"] .cant button { background:#1f242b; color:var(--texto); }
+:root[data-tema="oscuro"] header { color:#0b0e12; }
+:root[data-tema="contraste"] button.btn { border:2px solid #000; }
+
+/* ---- pestañas internas, rejillas y tablas ---- */
+.subtabs { display:flex; gap:6px; overflow-x:auto; padding:0 0 8px; margin:0 -2px; }
+.subtabs button { flex:0 0 auto; border:1px solid var(--linea); background:#fff; color:var(--texto); border-radius:18px; padding:8px 13px; font:inherit; font-size:14px; white-space:nowrap; }
+.subtabs button.act { background:var(--marca); font-weight:700; border-color:var(--marca-osc); }
+:root[data-tema="oscuro"] .subtabs button { background:#1f242b; }
+.rejilla { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px; }
+.rejilla .btn { text-align:left; }
+table.tabla { width:100%; border-collapse:collapse; font-size:14px; }
+table.tabla th, table.tabla td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--linea); vertical-align:top; }
+table.tabla td.num, table.tabla th.num { text-align:right; }
+.etiqueta.info { background:#e6f0fb; color:#1b4f8f; } .etiqueta.aviso { background:#fff0d6; color:var(--aviso); }
+.ancho { width:100%; } .mini { padding:6px 10px !important; min-height:36px !important; font-size:14px !important; }
+.nota-linea { font-size:12px; color:var(--suave); }
+.pre { white-space:pre-wrap; font-family:ui-monospace, Menlo, monospace; font-size:12px; background:#fff; border:1px solid var(--linea); border-radius:8px; padding:8px; overflow:auto; }

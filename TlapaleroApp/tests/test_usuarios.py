@@ -84,20 +84,14 @@ def test_login_correcto_e_incorrecto(app):
     assert s.usuario == "dueno" and app.sesion is s
 
 
-def test_bloqueo_tras_cinco_intentos_y_se_libera_con_restablecer(app):
+def test_sin_limite_de_intentos_y_entra_con_la_clave_buena(app):
     con_root(app)
     app.usuarios.crear("ana", "temporal-123")
     app.usuarios.logout()
-    for _ in range(5):
+    for _ in range(25):
         with pytest.raises(ErrorAuth, match="incorrectos"):
             app.usuarios.login("ana", "mal-mal-mal")
-    with pytest.raises(ErrorAuth, match="bloqueada"):
-        app.usuarios.login("ana", "temporal-123")                                 # ni con la clave buena
-    app.usuarios.login("dueno", CLAVE)
-    ana = next(u for u in app.usuarios.listar() if u["usuario"] == "ana")
-    app.usuarios.restablecer_clave(ana["id"], "otra-clave-123")
-    app.usuarios.logout()
-    assert app.usuarios.login("ana", "otra-clave-123").debe_cambiar_clave
+    assert app.usuarios.login("ana", "temporal-123").usuario == "ana"           # nunca se bloquea
 
 
 def test_un_acierto_reinicia_los_intentos(app):
@@ -111,7 +105,7 @@ def test_un_acierto_reinicia_los_intentos(app):
     for _ in range(4):
         with pytest.raises(ErrorAuth, match="incorrectos"):
             app.usuarios.login("dueno", "x" * 9)
-    app.usuarios.login("dueno", CLAVE)                                            # aún no bloqueado
+    app.usuarios.login("dueno", CLAVE)
 
 
 def test_usuario_desactivado_no_entra(app):
@@ -272,18 +266,15 @@ def test_la_contrasena_nunca_aparece_en_la_auditoria(app):
         assert secreto not in volcado
 
 
-def test_login_fallido_y_bloqueo_quedan_registrados(app):
+def test_login_fallido_queda_registrado_sin_bloquear(app):
     con_root(app)
     app.usuarios.logout()
-    for _ in range(5):
+    for _ in range(8):
         with pytest.raises(ErrorAuth):
             app.usuarios.login("dueno", "mal-mal-mal")
-    with pytest.raises(ErrorAuth):
-        app.usuarios.login("dueno", CLAVE)
-    app.negocio.ejecutar("UPDATE usuarios SET bloqueado_hasta=NULL")
-    app.usuarios.login("dueno", CLAVE)
+    app.usuarios.login("dueno", CLAVE)                                            # entra a la primera con la buena
     acciones = [f["accion"] for f in app.auditoria.listar(limite=999)]
-    assert acciones.count("auth.login_fallido") == 5 and "auth.login_bloqueado" in acciones
+    assert acciones.count("auth.login_fallido") == 8 and "auth.login_bloqueado" not in acciones
 
 
 # ---------------------------------------------------------- integridad de la cadena
@@ -328,7 +319,7 @@ def test_filtros_de_auditoria(app):
 
 
 def test_migracion_marca_el_esquema(app):
-    assert app.negocio.get_meta("esquema") == "9"
+    assert app.negocio.get_meta("esquema") == "10"
 
 
 # ------------------------------------------------------------ recuperación de emergencia
@@ -339,11 +330,11 @@ def test_restablecer_root_desde_la_consola_local(app):
     app.usuarios.logout()
     for _ in range(5):
         with pytest.raises(ErrorAuth):
-            app.usuarios.login("dueno", "olvidada-123")                       # queda bloqueado
+            app.usuarios.login("dueno", "olvidada-123")
     respuestas = iter(["RESTABLECER", "temporal-nueva-1", "temporal-nueva-1"])
     salida = []
     assert restablecer_root_consola(app, Consola(entrada=lambda p: next(respuestas), salida=salida.append)) == 0
-    s = app.usuarios.login("dueno", "temporal-nueva-1")                       # el bloqueo también se quitó
+    s = app.usuarios.login("dueno", "temporal-nueva-1")
     assert s.es_root and s.debe_cambiar_clave
     with pytest.raises(ErrorAuth, match="cambiar tu contraseña"):
         app.inventario.registrar(A, 1)

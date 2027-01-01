@@ -8,7 +8,7 @@ Reglas
   de trabajo; el root además administra usuarios, ve la auditoría y hace las tareas marcadas como «solo root»
   (ver ``auditoria.INSTRUMENTADOS``).
 * Contraseñas con ``scrypt`` (sal aleatoria por usuario); nunca se guardan ni se registran en claro.
-  Bloqueo temporal tras varios intentos fallidos; el mensaje de error no revela si el usuario existe.
+  SIN límite de intentos ni bloqueo de cuenta (decisión del dueño); cada intento fallido queda en la auditoría. El mensaje de error no revela si el usuario existe.
 * LIMITE HONESTO: en esta fase los permisos los aplica la propia aplicación. No son una barrera contra quien
   pueda abrir directamente el archivo ``negocio.db``; la protección real llega con el servidor (fase 3).
 """
@@ -27,8 +27,7 @@ from typing import Optional
 # ``python run_cli.py sembrar-root-provisional`` y solo si todavía no hay usuarios. Debe cambiarse cuanto antes.
 ROOT_PROVISIONAL = ("root", "12345")
 MIN_CLAVE = 8
-MAX_INTENTOS = 5
-BLOQUEO_MINUTOS = 5
+# Ya no hay bloqueo por intentos: se puede intentar entrar las veces que sea. Los fallos se siguen registrando.
 _USUARIO_OK = re.compile(r"^[A-Za-z0-9_.\-]{3,32}$")
 _SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32)
 
@@ -241,19 +240,11 @@ class ServicioUsuarios:
         usuario = (usuario or "").strip()
         f = self.db.uno("SELECT * FROM usuarios WHERE usuario=? COLLATE NOCASE", (usuario,))
         ahora = utc_texto()
-        if f is not None and f["bloqueado_hasta"] and f["bloqueado_hasta"] > ahora:
-            falta = max(1, int((datetime.strptime(f["bloqueado_hasta"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                                - utc_ahora()).total_seconds() // 60) + 1)
-            self._aud("auth.login_bloqueado", f["id"], f"intento con la cuenta bloqueada «{usuario}»",
-                      actor=(None, "(sin sesión)"))
-            raise ErrorAuth(f"Cuenta bloqueada temporalmente por intentos fallidos. Intenta de nuevo en {falta} min.")
         ok = verificar_clave(clave or "", f["clave_hash"] if f is not None else _hash_falso())
         if f is None or not ok or not f["activo"]:
             if f is not None:
-                intentos = f["intentos_fallidos"] + 1
-                bloqueo = utc_texto(utc_ahora() + timedelta(minutes=BLOQUEO_MINUTOS)) if intentos >= MAX_INTENTOS else None
-                self.db.ejecutar("UPDATE usuarios SET intentos_fallidos=?, bloqueado_hasta=? WHERE id=?",
-                                 (0 if bloqueo else intentos, bloqueo, f["id"]))
+                self.db.ejecutar("UPDATE usuarios SET intentos_fallidos=intentos_fallidos+1, bloqueado_hasta=NULL WHERE id=?",
+                                 (f["id"],))
             self._aud("auth.login_fallido", f["id"] if f is not None else "",
                       f"usuario «{usuario[:40]}»" + ("" if f is None or f["activo"] else " (desactivado)"),
                       actor=(None, "(sin sesión)"))

@@ -4,7 +4,7 @@ Seguridad
 ---------
 * El tráfico debe ir cifrado por la red privada (VPN) o por HTTPS; este módulo no inventa su propio cifrado.
 * Las sesiones se guardan (solo el hash del token) en la base: reiniciar el servidor NO cierra la sesión de nadie.
-* Una sesión se revoca sola si el usuario se desactiva. Límite de intentos de acceso por dirección y bloqueo de cuenta.
+* Una sesión se revoca sola si el usuario se desactiva. Sin límite de intentos de acceso (los fallos quedan en la auditoría).
 * Cada petición usa SU sesión (``app.como``); nunca la sesión global del programa de escritorio.
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ from ..storage.negocio_store import ahora
 
 VERSION = "0.1-servidor"
 TTL_SESION = 12 * 3600                     # una jornada; se renueva con cada uso
-INTENTOS_POR_DIRECCION = 10                # fallos de acceso permitidos por dirección en la ventana
+INTENTOS_POR_DIRECCION = None              # None = sin límite (decisión del dueño); los fallos siguen en la auditoría
 VENTANA_INTENTOS = 300                     # segundos
 LATIDO = 15.0                              # segundos entre latidos del canal en tiempo real
 
@@ -144,11 +144,15 @@ class LimiteAcceso:
 
     def bloqueado(self, ip: str) -> bool:
         with self._lock:
+            if self.maximo is None:
+                return False
             q = self._f[ip]
             self._purgar(q)
             return len(q) >= self.maximo
 
     def fallo(self, ip: str) -> None:
+        if self.maximo is None:
+            return
         with self._lock:
             self._f[ip].append(time.monotonic())
 
@@ -198,7 +202,7 @@ RED_PRIVADA_POR_OMISION = "100.64.0.0/10"          # rango que usa Tailscale; co
 
 # Lo ÚNICO que se puede ESCRIBIR desde la red privada (los GET de consulta siempre se permiten): cotizar y mover inventario.
 _REMOTO_PERMITIDO = re.compile(
-    r"^/(sesion(/clave)?|cotizaciones/(calcular|pdf)|inventario(/.*)?|recepciones|pedidos(/.*)?|codigos-externos(/.*)?)$")
+    r"^/(sesion(/clave)?|cotizaciones/(calcular|pdf)|inventario(/.*)?|recepciones|pedidos(/.*)?|codigos-externos(/.*)?|imagenes/(indice|producto/[^/]+))$")
 MENSAJE_SIN_VENTAS = ("Desde la red privada no se pueden hacer ventas ni cambios de precios, facturas o usuarios: "
                       "solo cotizar y mover el inventario. Hazlo desde el local.")
 
@@ -283,6 +287,10 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
     redes = redes_privadas(red_privada)
     sesiones, freno = Sesiones(app, ttl_sesion), LimiteAcceso()
     api.state.sesiones, api.state.app = sesiones, app
+    try:
+        app.imagenes.crear_estructura()                      # carpetas de fotos por material (si faltan)
+    except OSError:
+        pass
     conectados = {"ws": 0}
 
     def sesion_actual(authorization: Optional[str] = Header(None)) -> tuple[Sesion, str]:
