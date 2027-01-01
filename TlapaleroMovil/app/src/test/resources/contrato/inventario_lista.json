@@ -7,7 +7,8 @@
    "existencia": 3,
    "minimo": 5,
    "minimo_propio": true,
-   "nivel": "bajo"
+   "nivel": "bajo",
+   "nota": "Pedido por Juan, caja A del mueble B"
   },
   {
    "codigo": "0001",
@@ -15,7 +16,8 @@
    "existencia": 8,
    "minimo": 2,
    "minimo_propio": true,
-   "nivel": "ok"
+   "nivel": "ok",
+   "nota": "Estante 3, fondo"
   }
  ]
 }

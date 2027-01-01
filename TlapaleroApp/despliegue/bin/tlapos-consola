@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Abre la consola de TlapOS para una TERMINAL que entró por SSH. Lo ejecuta sshd (ForceCommand) vía sudo como el usuario «tlapalero».
+# Decide por el origen de la conexión y el modo del servidor si deja pasar y con qué límites (ver tlapalero/cli/terminal.py).
+export TLAPALERO_DATOS="${TLAPALERO_DATOS:-/var/lib/tlapalero}"
+export PYTHONPATH=/opt/tlapalero/app
+export TLAPALERO_RESPALDOS=/var/backups/tlapalero
+cd /opt/tlapalero/app || exit 1
+exec /opt/tlapalero/venv/bin/python -m tlapalero.cli.terminal "$@"

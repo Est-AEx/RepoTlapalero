@@ -133,9 +133,15 @@ class ServicioRecepciones:
         return res
 
     # --------------------------------------------------------------- llegada
-    def registrar_llegada(self, lineas: Iterable, orden_id: Optional[int] = None, nota: str = "") -> dict:
+    def registrar_llegada(self, lineas: Iterable, orden_id: Optional[int] = None, nota: str = "",
+                          notas_producto: Optional[dict] = None) -> dict:
+        """``notas_producto``: {código: nota de producto}. Se exige para cada producto nuevo o agotado que entra."""
         junto = self._juntar(lineas)
         inv = self.app.inventario
+        notas_producto = {str(k).strip().upper(): v for k, v in (notas_producto or {}).items()}
+        faltan = inv.faltan_notas(junto, notas_producto)
+        if faltan:                                   # se piden todas juntas, antes de tocar nada
+            raise inv._pedir_nota(faltan)
         with self.db.transaccion():
             orden = None
             if orden_id is not None:
@@ -152,9 +158,9 @@ class ServicioRecepciones:
             for cod, cant in junto.items():
                 antes = inv.existencia(cod)
                 if antes is None:
-                    alerta = inv.registrar(cod, cant, None, motivo)
+                    alerta = inv.registrar(cod, cant, None, motivo, notas_producto.get(cod, ""), False)
                 else:
-                    alerta = inv._aplicar(cod, cant, motivo, ref)
+                    alerta = inv._aplicar(cod, cant, motivo, ref, False, notas_producto.get(cod, ""), False)
                 if alerta is None and self.db.uno("SELECT 1 FROM pedidos WHERE codigo=?", (cod,)):
                     self.db.ejecutar("DELETE FROM pedidos WHERE codigo=?", (cod,))     # ya salió del umbral: se cierra
                 if alerta:

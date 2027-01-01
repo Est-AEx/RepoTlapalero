@@ -110,3 +110,43 @@ def test_arranque_valida_el_modo(servidor):
     assert any("TODAS las interfaces" in p for p in comprobar_arranque(servidor, "0.0.0.0", False, "local"))
     # en red-privada se acepta 0.0.0.0 (atiende LAN y VPN); lo demás (usuarios, clave) se sigue exigiendo
     assert not any("TODAS las interfaces" in p for p in comprobar_arranque(servidor, "0.0.0.0", False, "red-privada"))
+
+
+# ---------------------------------------------------------------- terminales por SSH
+def test_terminal_decide_segun_origen_y_modo():
+    from tlapalero.cli.terminal import decidir
+    assert decidir(None, "local", "100.64.0.0/10") == ("local", "")                       # teclado del servidor
+    assert decidir("192.168.1.20", "local", "100.64.0.0/10") == ("local", "")             # caja del local
+    assert decidir("100.101.2.3", "red-privada", "100.64.0.0/10") == ("remoto", "")       # VPN en modo red-privada: limitada
+    o, msg = decidir("100.101.2.3", "local", "100.64.0.0/10")                             # VPN en modo local: rechazada
+    assert o == "remoto" and "MODO LOCAL" in msg
+    o, msg = decidir("8.8.8.8", "red-privada", "100.64.0.0/10")
+    assert o == "fuera" and "no permitida" in msg
+
+
+def test_terminal_remota_solo_ofrece_consulta_cotizacion_e_inventario(app, monkeypatch):
+    from tlapalero.cli.menus import MenuPrincipal, PERMITIDAS_REMOTO
+
+    class Falsa:
+        def __init__(self): self.titulos, self.opciones = [], []
+        def menu(self, titulo, opciones, texto_salir=""): self.titulos.append(titulo); self.opciones = [o[0] for o in opciones]
+        def decir(self, *a, **k): pass
+        def titulo(self, *a, **k): pass
+        def pausa(self, *a, **k): pass
+    monkeypatch.setenv("TLAPALERO_ORIGEN", "remoto")
+    io = Falsa()
+    m = MenuPrincipal(app, io)
+    m._menu_principal()
+    assert set(io.opciones) == set(PERMITIDAS_REMOTO) and "VPN" in io.titulos[0]
+    assert "Ventas y facturas" not in io.opciones and "Usuarios y seguridad" not in io.opciones
+    monkeypatch.setenv("TLAPALERO_ORIGEN", "local")
+    io2 = Falsa()
+    MenuPrincipal(app, io2)._menu_principal()
+    assert "Ventas y facturas" in io2.opciones
+
+
+def test_comandos_de_emergencia_no_corren_desde_terminal_remota(tmp_path, monkeypatch, capsys):
+    from tlapalero.cli.__main__ import main
+    monkeypatch.setenv("TLAPALERO_ORIGEN", "remoto")
+    assert main(["--datos", str(tmp_path), "reiniciar-usuarios"]) == 1
+    assert "propia computadora del servidor" in capsys.readouterr().out

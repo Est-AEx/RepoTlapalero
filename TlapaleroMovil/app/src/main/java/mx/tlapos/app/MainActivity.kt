@@ -76,6 +76,7 @@ private fun Raiz(vm: AppVM, expandido: Boolean) {
     fun ir(s: Seccion) { seccion = s; masAbierto = false }
     LaunchedEffect(Unit) { vm.mensajes.collect { snack.showSnackbar(it, withDismissAction = true) } }
     vm.sesion?.let { if (it.debeCambiarClave || it.claveProvisional) DialogoCambiarClave(vm, obligatorio = true) }
+    DialogoNotas(vm)
     BackHandler(enabled = seccion != Seccion.INICIO || masAbierto) { if (masAbierto) masAbierto = false else seccion = Seccion.INICIO }
 
     val contenido: @Composable (Modifier) -> Unit = { m ->

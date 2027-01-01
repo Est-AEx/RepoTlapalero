@@ -73,6 +73,8 @@ class Aplicacion:
         from .core.ventas import ServicioVentas
         self.inventario = ServicioInventario(self)
         self.ventas = ServicioVentas(self)
+        from .core.reposicion import ServicioReposicion
+        self.reposicion = ServicioReposicion(self)
         from .core.carteras import CarteraClientes, CarteraProveedores
         self.clientes = CarteraClientes(self)
         from .core.facturacion import ServicioFacturacion

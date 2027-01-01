@@ -1,0 +1,32 @@
+{
+ "status": 200,
+ "cuerpo": {
+  "ajustes": {
+   "servicio": 0.9,
+   "tope_dinero": 0.0,
+   "entrega_dias": 7,
+   "ventana_dias": 180
+  },
+  "sugerencias": [
+   {
+    "codigo": "0001",
+    "descripcion": "COB-L-TRAMO TUBO-¾\"",
+    "existencia": 7,
+    "minimo_actual": 2,
+    "minimo_propio": true,
+    "gran_venta_actual": null,
+    "minimo_sugerido": 3,
+    "gran_venta": 5,
+    "demanda_semanal": 2.16,
+    "entrega_dias": 7,
+    "ventas": 21,
+    "piezas": 42,
+    "semanas": 20,
+    "confianza": "media",
+    "estado": "subir",
+    "topado": false,
+    "razon": "Se venden ~2.2 por semana; el proveedor tarda ~7 días (valor por omisión); margen de seguridad 1. Mínimo 3. Una venta grande típica es de 2 → gran venta 5."
+   }
+  ]
+ }
+}

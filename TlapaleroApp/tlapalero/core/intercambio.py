@@ -63,7 +63,7 @@ class Intercambio:
         if nombre == "inventario":
             return {"minimo_global": a.inventario.minimo_global,
                     "productos": [{"codigo": f["codigo"], "existencia": f["existencia"],
-                                   "minimo": f["minimo"] if f["minimo_propio"] else None}
+                                   "minimo": f["minimo"] if f["minimo_propio"] else None, "nota": f["nota"]}
                                   for f in a.inventario.listar()]}
         if nombre == "pedidos":
             return [dict(f) for f in db.consultar(
@@ -176,7 +176,8 @@ class Intercambio:
             for p in d.get("productos", []):
                 try:
                     if not simular:
-                        inv.registrar(p["codigo"], p["existencia"], p.get("minimo"), "importación de paquete")
+                        inv.registrar(p["codigo"], p["existencia"], p.get("minimo"), "importación de paquete",
+                                      p.get("nota", ""), False)
                     else:
                         inv._codigo(p["codigo"])
                     n += 1

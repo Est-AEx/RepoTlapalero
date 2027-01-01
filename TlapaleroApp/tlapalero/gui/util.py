@@ -19,6 +19,30 @@ from ..core.precios import ErrorPrecios
 ERRORES = (ErrorGestion, ErrorPrecios, ValueError)
 
 
+def con_nota(parent: QWidget, app, llamar: Callable[[dict], object]):
+    """Ejecuta ``llamar(notas)``; si entra un producto nuevo o agotado y falta su NOTA DE PRODUCTO, la pide en una ventanita
+    por cada producto (obligatoria, una sola vez) y repite. Devuelve ``None`` si el usuario cancela."""
+    from PySide6.QtWidgets import QInputDialog
+    from ..core.inventario import ErrorNotaRequerida
+    try:
+        return llamar({})
+    except ErrorNotaRequerida as e:
+        notas = {}
+        for c in e.codigos:
+            while True:
+                texto, ok = QInputDialog.getText(
+                    parent, "Nota de producto",
+                    f"{app.inventario.descripcion(c)} ({c}) entra al inventario nuevo o agotado.\n"
+                    "Anota algo importante (p. ej. «pedido por Juan, guardado en la caja A del mueble B»):")
+                if not ok:
+                    return None
+                if texto.strip():
+                    notas[c] = texto.strip()
+                    break
+                avisar(parent, "La nota de producto es obligatoria. Escribe aunque sea «sin novedad».", "Falta la nota")
+        return llamar(notas)
+
+
 def avisar(parent: QWidget, texto: str, titulo: str = "Aviso", icono=QMessageBox.Information) -> None:
     caja = QMessageBox(icono, titulo, texto, QMessageBox.Ok, parent)
     caja.exec()

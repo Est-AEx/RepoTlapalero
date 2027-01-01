@@ -90,7 +90,7 @@ fun FichaProducto(vm: AppVM, codigo: String, alVolver: () -> Unit) {
                 Boton("Guardar precio", Modifier.padding(top = 6.dp), habilitado = numero(precio) != null) { vm.accion(scope) { vm.api.fijarPrecio(x.codigo, numero(precio)!!); precio = ""; vm.avisar("Precio guardado (se puede deshacer en Precios)") } } }
             if (x.existencia == null) Tarjeta { Titulo("Inventario"); Text("Este artículo aún no se controla.", fontSize = 13.sp)
                 CampoTexto(alta, { alta = it }, "Existencia inicial contada", teclado = KeyboardType.Number)
-                Boton("Dar de alta en inventario", Modifier.padding(top = 6.dp), habilitado = enteroDe(alta) != null) { vm.accion(scope) { vm.api.controlar(x.codigo, enteroDe(alta), null, false); alta = ""; vm.avisar("Dado de alta") } } }
+                Boton("Dar de alta en inventario", Modifier.padding(top = 6.dp), habilitado = enteroDe(alta) != null) { vm.accionNota(scope) { n -> vm.api.controlar(x.codigo, enteroDe(alta), null, false, n[x.codigo].orEmpty()); alta = ""; vm.avisar("Dado de alta") } } }
             x.sat?.let { s -> Tarjeta { Titulo("SAT"); Dato("Clave producto/servicio", s.claveProdServ); Text(s.descripcion, fontSize = 13.sp); Dato("Unidad", "${s.claveUnidad} ${s.unidad}"); Dato("Confianza", s.confianza + if (s.origen.isNotBlank()) " (${s.origen})" else "") } }
             if (x.codigosExternos.isNotEmpty()) Tarjeta { Titulo("Códigos de barras de fabricantes"); x.codigosExternos.forEach { Text("${it.gtin}  ${it.marca} ${it.descripcion}".trim(), fontSize = 13.sp) } }
         } } }

@@ -1,0 +1,15 @@
+{
+ "status": 409,
+ "cuerpo": {
+  "detail": {
+   "detalle": "Falta la nota de producto de: 0000 (COB-L-TRAMO TUBO-½\"). Anota algo importante (para quién es, dónde está guardado…); se pide una sola vez al ingresar un producto nuevo o agotado.",
+   "codigo": "nota_requerida",
+   "productos": [
+    {
+     "codigo": "0000",
+     "descripcion": "COB-L-TRAMO TUBO-½\""
+    }
+   ]
+  }
+ }
+}

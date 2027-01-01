@@ -7,11 +7,12 @@ from PySide6.QtWidgets import (QCheckBox, QCompleter, QDialog, QDialogButtonBox,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton, QSpinBox, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, fila_seleccionada, pintar, seguro, tabla
+from ..util import DERECHA, abrir_ruta, avisar, celda, confirmar, con_nota, fila_seleccionada, pintar, seguro, tabla
 from ..escaneo import mostrar_mensaje, pitar
 from .alertas import mostrar_alertas
 from .codigos import DialogoCodigo
 from .pedidos import TabIngresoPedidos, TabPedidosRealizados
+from .sugerencias import TabSugerencias
 
 
 
@@ -87,6 +88,8 @@ class PaginaInventario(QWidget):
         self.pestanas.addTab(self.tab_realizados, "Pedidos realizados")
         self.tab_ingreso = TabIngresoPedidos(app, self.refrescar)
         self.pestanas.addTab(self.tab_ingreso, "Ingreso de pedidos")
+        self.tab_sugerencias = TabSugerencias(app, self.refrescar)
+        self.pestanas.addTab(self.tab_sugerencias, "Sugerencias de stock")
         self.pestanas.currentChanged.connect(lambda _i: self.refrescar())
         self.refrescar()
 
@@ -118,13 +121,15 @@ class PaginaInventario(QWidget):
         b_glob.clicked.connect(self.minimo_global)
         f.addWidget(b_glob)
         v.addLayout(f)
-        self.t = tabla(["Código", "Producto", "Existencia", "Mínimo", "Estado"])
+        self.t = tabla(["Código", "Producto", "Existencia", "Mínimo", "Estado", "Nota de producto"])
         self.t.setColumnWidth(0, 80)
-        self.t.setColumnWidth(1, 380)
+        self.t.setColumnWidth(1, 330)
+        self.t.setColumnWidth(5, 260)
         v.addWidget(self.t, 1)
         b = QHBoxLayout()
         for texto, fn, primario in (("Dar de alta / contar…", self.alta, True), ("Entrada o salida…", self.ajuste, False),
                                     ("Cambiar mínimo…", self.minimo_producto, False),
+                                    ("Editar nota…", self.editar_nota, False),
                                     ("Dejar de controlar", self.quitar, False)):
             btn = QPushButton(texto)
             if primario:
@@ -143,7 +148,8 @@ class PaginaInventario(QWidget):
         etiqueta = {"agotado": "AGOTADO", "bajo": "por agotarse", "ok": "ok"}
         for i, f in enumerate(filas):
             celdas = [celda(f["codigo"], dato=f["codigo"]), celda(f["descripcion"]), celda(f["existencia"], DERECHA),
-                      celda(f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", DERECHA), celda(etiqueta[f["nivel"]])]
+                      celda(f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", DERECHA), celda(etiqueta[f["nivel"]]),
+                      celda(f["nota"])]
             for j, c in enumerate(celdas):
                 if f["nivel"] in ("agotado", "bajo"):
                     pintar(c, f["nivel"])
@@ -159,8 +165,10 @@ class PaginaInventario(QWidget):
         texto = self.ed_escaneo.text().strip()
         if not texto:
             return
-        r = self.inv.escanear(texto)
+        r = con_nota(self, self.app, lambda n: self.inv.escanear(texto, nota=next(iter(n.values()), "")))
         self.ed_escaneo.clear()
+        if r is None:
+            return
         if r["ok"]:
             mostrar_mensaje(self.lbl_escaneo, "ok", f"✓ +{r['cantidad']}  {r['descripcion']} ({r['codigo']}):  {r['antes'] or 0} → {r['despues']}"
                             + ("   [producto dado de alta en el inventario]" if r["nuevo"] else ""))
@@ -190,7 +198,7 @@ class PaginaInventario(QWidget):
         d = DialogoAlta(self, self.app, self._codigo_seleccionado() or "")
         if d.exec() == QDialog.Accepted:
             codigo, existencia, minimo = d.resultado()
-            alerta = self.inv.registrar(codigo, existencia, minimo)
+            alerta = con_nota(self, self.app, lambda n: self.inv.registrar(codigo, existencia, minimo, nota=n.get(codigo, "")))
             self.refrescar()
             mostrar_alertas(self, [alerta] if alerta else [])
 
@@ -207,9 +215,19 @@ class PaginaInventario(QWidget):
         motivo, ok = QInputDialog.getText(self, "Motivo", "Motivo del movimiento:", text="ajuste")
         if not ok:
             return
-        alerta = self.inv.ajustar(codigo, delta, motivo.strip() or "ajuste")
+        alerta = con_nota(self, self.app, lambda n: self.inv.ajustar(codigo, delta, motivo.strip() or "ajuste", nota=n.get(codigo, "")))
         self.refrescar()
         mostrar_alertas(self, [alerta] if alerta else [])
+
+    @seguro
+    def editar_nota(self) -> None:
+        codigo = self._codigo_seleccionado()
+        if not codigo:
+            return avisar(self, "Selecciona un producto de la tabla.")
+        texto, ok = QInputDialog.getText(self, "Nota de producto", f"{codigo} — nota (vacía = borrarla):", text=self.inv.nota_de(codigo))
+        if ok:
+            self.inv.fijar_nota(codigo, texto)
+            self.refrescar()
 
     @seguro
     def minimo_producto(self) -> None:
@@ -311,7 +329,7 @@ class PaginaInventario(QWidget):
         sugerida = next(p for p in self.inv.pedidos() if p["codigo"] == codigo)["cantidad"]
         n, ok = QInputDialog.getInt(self, "Recibir mercancía", f"Piezas recibidas de {codigo}:", sugerida, 1, 10_000_000)
         if ok:
-            alerta = self.inv.recibir(codigo, n)
+            alerta = con_nota(self, self.app, lambda nt: self.inv.recibir(codigo, n, nota=nt.get(codigo, "")))
             self.refrescar()
             mostrar_alertas(self, [alerta] if alerta else [], "Aún por debajo del mínimo")
 
@@ -341,3 +359,5 @@ class PaginaInventario(QWidget):
         if hasattr(self, "tab_ingreso"):
             self.tab_realizados.refrescar()
             self.tab_ingreso.refrescar()
+            if self.pestanas.currentWidget() is self.tab_sugerencias:          # solo se calcula cuando se está viendo
+                self.tab_sugerencias.refrescar()

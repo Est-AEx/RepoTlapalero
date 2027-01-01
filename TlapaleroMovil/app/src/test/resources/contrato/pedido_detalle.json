@@ -2,7 +2,7 @@
  "status": 200,
  "cuerpo": {
   "id": 1,
-  "fecha": "2026-12-31 02:22:22",
+  "fecha": "2026-12-31 04:05:39",
   "proveedor_id": 1,
   "proveedor": "Truper Mayoreo",
   "nota": "",
@@ -35,7 +35,7 @@
   "log": [
    {
     "id": 4,
-    "fecha": "2026-12-31 02:22:22",
+    "fecha": "2026-12-31 04:05:39",
     "orden_id": 1,
     "recepcion_id": 1,
     "codigo": "0001",
@@ -45,7 +45,7 @@
    },
    {
     "id": 3,
-    "fecha": "2026-12-31 02:22:22",
+    "fecha": "2026-12-31 04:05:39",
     "orden_id": 1,
     "recepcion_id": 1,
     "codigo": "0000",
@@ -55,7 +55,7 @@
    },
    {
     "id": 2,
-    "fecha": "2026-12-31 02:22:22",
+    "fecha": "2026-12-31 04:05:39",
     "orden_id": 1,
     "recepcion_id": 1,
     "codigo": "0000",
@@ -65,7 +65,7 @@
    },
    {
     "id": 1,
-    "fecha": "2026-12-31 02:22:22",
+    "fecha": "2026-12-31 04:05:39",
     "orden_id": 1,
     "recepcion_id": null,
     "codigo": "",

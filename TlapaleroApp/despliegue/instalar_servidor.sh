@@ -14,6 +14,8 @@ LAN_EXTRA=""
 REINICIO="03:30"
 MODO="local"
 RED_PRIVADA="100.64.0.0/10"
+ARRANQUE="preguntar"
+SIN_SSH=0
 
 uso() {
   cat <<'USO'
@@ -24,6 +26,9 @@ Uso: instalar_servidor.sh [opciones]
   --red-privada CIDR   rango de la VPN (por omisión 100.64.0.0/10 de Tailscale; con WireGuard el tuyo)
   --lan CIDR           red local extra desde la que se permite SSH (por defecto ya se permiten las redes privadas)
   --reinicio HH:MM     hora del reinicio automático tras actualizaciones de seguridad (por defecto 03:30)
+  --arranque A         preguntar (por omisión: al encender la compu, el servidor espera a que lo inicies con «sudo tlapos-iniciar»)
+                       | automatico (arranca solo, igual que la última vez)
+  --sin-terminales     no prepara el acceso por SSH de las terminales de Windows
   --sin-ufw            no configura el cortafuegos
 USO
 }
@@ -32,6 +37,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --simular) SIMULAR=1 ;;
     --sin-ufw) SIN_UFW=1 ;;
+    --sin-terminales) SIN_SSH=1 ;;
+    --arranque) ARRANQUE="${2:?falta preguntar o automatico}"; shift ;;
     --puerto) PUERTO="${2:?falta el número de puerto}"; shift ;;
     --modo) MODO="${2:?falta el modo}"; shift ;;
     --red-privada) RED_PRIVADA="${2:?falta la red}"; shift ;;
@@ -43,6 +50,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+case "$ARRANQUE" in preguntar|automatico) ;; *) echo "--arranque debe ser preguntar o automatico" >&2; exit 1 ;; esac
 case "$MODO" in local|red-privada) ;; *) echo "--modo debe ser local o red-privada" >&2; exit 1 ;; esac
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,7 +69,11 @@ ejecutar() {
 escribir() {  # escribir RUTA MODO  (el contenido llega por la entrada estándar)
   local ruta="$1" modo="$2"
   if [[ $SIMULAR -eq 1 ]]; then cat >/dev/null; printf '   [simular] escribiría %s (modo %s)\n' "$ruta" "$modo"; return; fi
-  install -m "$modo" /dev/stdin "$ruta"
+  # Se pasa por un archivo temporal: en Ubuntu 26.04 «install» (versión en Rust) no acepta /dev/stdin cuando es una tubería.
+  local tmp; tmp="$(mktemp)"
+  cat >"$tmp"
+  install -m "$modo" "$tmp" "$ruta"
+  rm -f "$tmp"
 }
 
 paso "Comprobaciones"
@@ -83,7 +95,7 @@ fi
 paso "Paquetes del sistema"
 ejecutar apt-get update
 ejecutar env DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv python3-pip sqlite3 ufw \
-  unattended-upgrades smartmontools ca-certificates curl
+  unattended-upgrades smartmontools ca-certificates curl openssh-server
 
 paso "Usuario sin acceso y carpetas"
 if ! id "$USUARIO" >/dev/null 2>&1; then
@@ -117,26 +129,79 @@ else
   ejecutar chgrp "$USUARIO" "$DIR_CFG/servidor.env"
 fi
 
+paso "Comandos para el administrador (tlapos-iniciar, tlapos-agregar-terminal, tlapos-terminales)"
+ejecutar install -d -o root -g root -m 755 "$DIR_APP/bin"
+for f in tlapos-consola tlapos-iniciar tlapos-agregar-terminal tlapos-terminales; do
+  escribir "$DIR_APP/bin/$f" 755 <"$AQUI/bin/$f"
+done
+for f in tlapos-iniciar tlapos-agregar-terminal tlapos-terminales; do ejecutar ln -sf "$DIR_APP/bin/$f" "/usr/local/bin/$f"; done
+escribir /etc/profile.d/tlapos-aviso.sh 644 <"$AQUI/bin/tlapos-aviso.sh"
+
 paso "Servicios de systemd (servidor + respaldo diario)"
 for f in tlapalero-servidor.service tlapalero-respaldo.service tlapalero-respaldo.timer; do
   escribir "/etc/systemd/system/$f" 644 <"$AQUI/$f"
 done
 ejecutar systemctl daemon-reload
 ejecutar systemctl enable --now tlapalero-respaldo.timer
-ejecutar systemctl enable tlapalero-servidor.service
+if [[ "$ARRANQUE" == "automatico" ]]; then
+  ejecutar systemctl enable tlapalero-servidor.service
+else
+  echo "   Arranque «preguntar»: el servidor NO arranca solo al encender; se inicia con  sudo tlapos-iniciar  (te pregunta el modo)."
+  ejecutar systemctl disable tlapalero-servidor.service
+fi
 # Se intenta arrancar; si se niega por seguridad (sin usuarios / clave provisional) no es un error de la instalación.
-if [[ $SIMULAR -eq 0 ]]; then systemctl start tlapalero-servidor.service || aviso "El servidor no arrancó todavía (ver el resumen final)."; fi
+if [[ $SIMULAR -eq 0 ]]; then systemctl restart tlapalero-servidor.service || aviso "El servidor no arrancó todavía (ver el resumen final)."; fi
 
 paso "Actualizaciones de seguridad automáticas y reinicio de madrugada ($REINICIO)"
 escribir /etc/apt/apt.conf.d/20auto-upgrades 644 <<'AUTO'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 AUTO
+# En modo «preguntar» NO se reinicia sola (si lo hiciera, el servidor quedaría apagado hasta que alguien lo inicie): las
+# actualizaciones se instalan y se estrenan la próxima vez que apagues y enciendas la computadora.
+REINICIAR=true; [[ "$ARRANQUE" == "preguntar" ]] && REINICIAR=false
 escribir /etc/apt/apt.conf.d/52tlapalero-actualizaciones 644 <<REINI
-Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot "$REINICIAR";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "$REINICIAR";
 Unattended-Upgrade::Automatic-Reboot-Time "$REINICIO";
 REINI
+
+if [[ $SIN_SSH -eq 0 ]]; then
+paso "Terminales por SSH (usuario «terminal»: solo puede abrir la consola de TlapOS, con llave, sin contraseña)"
+if ! id terminal >/dev/null 2>&1; then
+  ejecutar useradd --create-home --home-dir /home/terminal --shell /bin/bash terminal
+  ejecutar passwd -l terminal
+fi
+ejecutar install -d -o terminal -g terminal -m 700 /home/terminal/.ssh
+escribir /etc/sudoers.d/tlapos-terminal 440 <<'SUDOERS'
+# La terminal solo puede lanzar la consola de TlapOS como el usuario del servicio (y conserva la IP de origen para limitar por VPN).
+Defaults:terminal env_keep += "SSH_CLIENT SSH_CONNECTION"
+terminal ALL=(tlapalero) NOPASSWD: /opt/tlapalero/bin/tlapos-consola
+SUDOERS
+if [[ $SIMULAR -eq 0 ]]; then visudo -cf /etc/sudoers.d/tlapos-terminal >/dev/null || { rm -f /etc/sudoers.d/tlapos-terminal; echo "sudoers inválido: se quitó" >&2; exit 1; }; fi
+escribir /etc/ssh/sshd_config.d/60-tlapos-terminal.conf 644 <<'SSHD'
+# Terminales de TlapOS: nada más que la consola, con llave. «Match all» al final evita que esta regla afecte a otras configuraciones.
+Match User terminal
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AuthenticationMethods publickey
+    PermitTTY yes
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    PermitUserRC no
+    ClientAliveInterval 30
+    ClientAliveCountMax 4
+    ForceCommand sudo -n -u tlapalero /opt/tlapalero/bin/tlapos-consola
+Match all
+SSHD
+if [[ $SIMULAR -eq 0 ]]; then
+  if sshd -t 2>/tmp/sshd-prueba.txt; then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+  else rm -f /etc/ssh/sshd_config.d/60-tlapos-terminal.conf; aviso "sshd rechazó la configuración de terminales (se quitó): $(cat /tmp/sshd-prueba.txt)"; fi
+fi
+fi
 
 paso "Que la computadora nunca se suspenda"
 ejecutar systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
@@ -176,11 +241,12 @@ cat <<RESUMEN
         sudo -u $USUARIO env TLAPALERO_DATOS=$DIR_DATOS $DIR_APP/venv/bin/python $DIR_APP/app/run_cli.py sembrar-root-provisional
       y entrar con la consola para CAMBIAR la contraseña provisional:
         sudo -u $USUARIO env TLAPALERO_DATOS=$DIR_DATOS $DIR_APP/venv/bin/python $DIR_APP/app/run_cli.py     (menú 22)
-   2) Modo elegido: $MODO.
-        local:        pon en $DIR_CFG/servidor.env  TLAPALERO_ESCUCHAR=<la IP fija del servidor en el local, p. ej. 192.168.1.50>
-        red-privada:  instala Tailscale/WireGuard, el archivo ya quedó con TLAPALERO_ESCUCHAR=0.0.0.0
-   3) Reiniciar el servidor tras editar la configuración:
-        sudo systemctl restart tlapalero-servidor
+   2) Cada día que enciendas esta computadora:
+        sudo tlapos-iniciar
+      Te muestra cómo corrió la última vez y pregunta si arrancar IGUAL o ELEGIR de nuevo el modo (local / red privada).
+      (Modo inicial instalado: $MODO; arranque al encender: $ARRANQUE. Para cambiarlo:  sudo tlapos-iniciar --arranque automatico|preguntar)
+   3) Terminales de Windows por SSH: en cada computadora se instala «Instalar-TlapOS-Terminal», que muestra una llave; aquí se autoriza con
+        sudo tlapos-agregar-terminal 'ssh-ed25519 AAAA…' NOMBRE_DE_LA_COMPU        (ver todas:  sudo tlapos-terminales)
    4) Comprobar:   curl http://127.0.0.1:$PUERTO/salud    y    journalctl -u tlapalero-servidor -n 30
    5) Probar un respaldo YA:   sudo systemctl start tlapalero-respaldo && ls -l $DIR_RESP
 RESUMEN

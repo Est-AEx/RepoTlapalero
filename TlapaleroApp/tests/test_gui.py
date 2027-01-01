@@ -781,7 +781,7 @@ def test_ingreso_de_pedidos_coteja_y_marca_faltantes(ventana, qt, app, monkeypat
     pag = _inventario(ventana, qt)
     ti = pag.tab_ingreso
     assert [pag.pestanas.tabText(i) for i in range(pag.pestanas.count())] == [
-        "Existencias", "Lista de pedidos", "Pedidos realizados", "Ingreso de pedidos"]
+        "Existencias", "Lista de pedidos", "Pedidos realizados", "Ingreso de pedidos", "Sugerencias de stock"]
     ti.refrescar()
     ti.cb.setCurrentIndex(ti.cb.findData(oid))
     assert ti.t.rowCount() == 2                                    # ya se ven los dos renglones pedidos (aún sin llegar)

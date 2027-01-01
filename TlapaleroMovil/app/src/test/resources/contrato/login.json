@@ -1,7 +1,7 @@
 {
  "status": 200,
  "cuerpo": {
-  "token": "aVKYbJGZzbsVUwT6TCAYL6z9qTAuz5J16cnodm_rH6E",
+  "token": "RiZM2JNnfVuBOqVk3DcDIsl_H7ENvnUOTKSnWw3hqOk",
   "usuario": "dueno",
   "rol": "root",
   "debe_cambiar_clave": false,

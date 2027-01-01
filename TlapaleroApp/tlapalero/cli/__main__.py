@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from ..app import Aplicacion
@@ -25,6 +26,9 @@ def main(argv=None) -> int:
     sub.add_parser("reiniciar-usuarios", help="EMERGENCIA: borra TODOS los usuarios (con copia previa) para volver a crear el root")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
+    if args.cmd in ("sembrar-root-provisional", "restablecer-root", "reiniciar-usuarios") and os.environ.get("TLAPALERO_ORIGEN", "local") != "local":
+        print("✗ Esto solo se puede hacer desde la propia computadora del servidor.")
+        return 1
     app = Aplicacion.abrir(args.datos)
     try:
         if args.cmd == "sembrar-root-provisional":

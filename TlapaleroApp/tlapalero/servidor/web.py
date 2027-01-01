@@ -3,7 +3,7 @@
 Seguridad
 ---------
 * El tráfico debe ir cifrado por la red privada (VPN) o por HTTPS; este módulo no inventa su propio cifrado.
-* Los tokens viven solo en memoria: reiniciar el servidor cierra todas las sesiones (los clientes vuelven a iniciar sesión).
+* Las sesiones se guardan (solo el hash del token) en la base: reiniciar el servidor NO cierra la sesión de nadie.
 * Una sesión se revoca sola si el usuario se desactiva. Límite de intentos de acceso por dirección y bloqueo de cuenta.
 * Cada petición usa SU sesión (``app.como``); nunca la sesión global del programa de escritorio.
 """
@@ -13,6 +13,7 @@ import asyncio
 import ipaddress
 import re
 import json
+import hashlib
 import secrets
 import shutil
 import threading
@@ -26,6 +27,8 @@ from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from ..core.inventario import ErrorNotaRequerida
+from .errores import http_nota_requerida
 from ..core.usuarios import ErrorAuth, Sesion
 from ..storage.negocio_store import ahora
 
@@ -37,47 +40,93 @@ LATIDO = 15.0                              # segundos entre latidos del canal en
 
 
 class Sesiones:
-    """Tokens de sesión en memoria."""
+    """Tokens de sesión. Viven en memoria y TAMBIÉN en la base (solo el hash del token), así que un reinicio o un apagón del
+    servidor no obliga a todos a volver a iniciar sesión; los vencidos o de usuarios desactivados se descartan al usarse."""
 
     def __init__(self, app, ttl: int = TTL_SESION):
         self.app, self.ttl = app, ttl
-        self._d: dict[str, tuple[Sesion, float]] = {}
+        self._d: dict[str, tuple[Sesion, float]] = {}      # token → (sesión, expira en hora del reloj)
         self._lock = threading.Lock()
+        self.recuperadas = 0
+        self._purgar_vencidas()
+
+    @staticmethod
+    def _hash(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def _purgar_vencidas(self) -> None:
+        try:
+            self.app.negocio.ejecutar("DELETE FROM sesiones_servidor WHERE expira<?", (time.time(),))
+            self.recuperadas = self.app.negocio.uno("SELECT COUNT(*) AS n FROM sesiones_servidor")["n"]
+        except Exception:                                  # la persistencia es un extra: si falla, se sigue en memoria
+            pass
+
+    def _guardar(self, token: str, sesion: Sesion, expira: float) -> None:
+        try:
+            self.app.negocio.ejecutar("INSERT OR REPLACE INTO sesiones_servidor(token_hash, usuario_id, inicio, expira) VALUES(?,?,?,?)",
+                                      (self._hash(token), sesion.usuario_id, sesion.inicio, expira))
+        except Exception:
+            pass
 
     def crear(self, sesion: Sesion) -> str:
         token = secrets.token_urlsafe(32)
+        expira = time.time() + self.ttl
         with self._lock:
-            self._d[token] = (sesion, time.monotonic() + self.ttl)
+            self._d[token] = (sesion, expira)
+        self._guardar(token, sesion, expira)
         return token
+
+    def _recuperar(self, token: str) -> Optional[tuple[Sesion, float]]:
+        """Sesión que sobrevivió a un reinicio: se reconstruye desde la base con los datos ACTUALES del usuario."""
+        try:
+            f = self.app.negocio.uno("SELECT s.usuario_id, s.inicio, s.expira, u.usuario, u.rol, u.activo, u.debe_cambiar_clave, "
+                                     "u.clave_provisional FROM sesiones_servidor s JOIN usuarios u ON u.id=s.usuario_id "
+                                     "WHERE s.token_hash=?", (self._hash(token),))
+        except Exception:
+            return None
+        if f is None or f["expira"] < time.time() or not f["activo"]:
+            return None
+        return Sesion(f["usuario_id"], f["usuario"], f["rol"], f["inicio"], bool(f["debe_cambiar_clave"]), bool(f["clave_provisional"])), f["expira"]
 
     def obtener(self, token: Optional[str]) -> Optional[Sesion]:
         if not token:
             return None
         with self._lock:
             item = self._d.get(token)
+        if item is None:
+            item = self._recuperar(token)
             if item is None:
+                self.cerrar(token)
                 return None
-            sesion, expira = item
-            if expira < time.monotonic():
-                del self._d[token]
-                return None
+        sesion, expira = item
+        if expira < time.time():
+            self.cerrar(token)
+            return None
         fila = self.app.negocio.uno("SELECT activo FROM usuarios WHERE id=?", (sesion.usuario_id,))
         if fila is None or not fila["activo"]:                     # desactivado: se revoca al instante
             self.cerrar(token)
             return None
+        nueva = time.time() + self.ttl
         with self._lock:
-            if token in self._d:
-                self._d[token] = (sesion, time.monotonic() + self.ttl)   # renueva (ventana deslizante)
+            self._d[token] = (sesion, nueva)                       # renueva (ventana deslizante)
+        if nueva - expira > 60:                                    # a la base solo cada minuto, para no escribir en cada petición
+            self._guardar(token, sesion, nueva)
         return sesion
 
     def cerrar(self, token: str) -> None:
         with self._lock:
             self._d.pop(token, None)
+        try:
+            self.app.negocio.ejecutar("DELETE FROM sesiones_servidor WHERE token_hash=?", (self._hash(token),))
+        except Exception:
+            pass
 
     def activas(self) -> int:
-        with self._lock:
-            ahora = time.monotonic()
-            return sum(1 for _, e in self._d.values() if e >= ahora)
+        try:
+            return self.app.negocio.uno("SELECT COUNT(*) AS n FROM sesiones_servidor WHERE expira>=?", (time.time(),))["n"]
+        except Exception:
+            with self._lock:
+                return sum(1 for _, e in self._d.values() if e >= time.time())
 
 
 class LimiteAcceso:
@@ -117,6 +166,7 @@ class EscaneoIn(BaseModel):
     codigo: str
     solicitud_id: str            # llave de idempotencia: la app móvil genera una nueva por cada lectura y la repite SOLO al reintentar
     cantidad: int = 1
+    nota: str = ""               # nota de producto (se pide si el producto es nuevo o estaba agotado)
 
 
 class LineaIn(BaseModel):
@@ -128,6 +178,7 @@ class LlegadaIn(BaseModel):
     solicitud_id: str
     orden_id: int | None = None          # None = ingreso sin pedido
     lineas: list[LineaIn]
+    notas: dict[str, str] = {}   # {código: nota de producto} de los productos nuevos o agotados que entran
     nota: str = ""
 
 
@@ -220,6 +271,11 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
         yield
         if cerrar_al_apagar:
             app.cerrar()
+            try:
+                from . import estado as _estado
+                _estado.registrar_cierre(app.rutas.datos)         # apagado ordenado: el próximo arranque sabrá que no hubo apagón
+            except Exception:
+                pass
 
     api = FastAPI(title="Tlapalería — servidor", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None, lifespan=ciclo)
     if modo not in MODOS:
@@ -324,13 +380,15 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
                     if previo["usuario_id"] != s.usuario_id:
                         raise HTTPException(409, "Esa solicitud_id ya fue usada por otro usuario")
                     return {**json.loads(previo["respuesta"]), "repetida": True}
-                res = app.inventario.escanear(datos.codigo, datos.cantidad)
+                res = app.inventario.escanear(datos.codigo, datos.cantidad, nota=datos.nota)
                 app.negocio.ejecutar("INSERT INTO solicitudes(id, usuario_id, creada, respuesta) VALUES(?,?,?,?)",
                                      (sid, s.usuario_id, ahora(), json.dumps(res)))
                 app.negocio.ejecutar("DELETE FROM solicitudes WHERE creada < datetime('now', 'localtime', '-7 days')")
                 return {**res, "repetida": False}
         except ErrorAuth as e:
             raise HTTPException(403, str(e))
+        except ErrorNotaRequerida as e:
+            raise http_nota_requerida(e, app)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -366,6 +424,8 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
             return app.recepciones.orden(oid)
         except ErrorAuth as e:
             raise HTTPException(403, str(e))
+        except ErrorNotaRequerida as e:
+            raise http_nota_requerida(e, app)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -383,14 +443,20 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
                     if previo["usuario_id"] != s.usuario_id:
                         raise HTTPException(409, "Esa solicitud_id ya fue usada por otro usuario")
                     return {**json.loads(previo["respuesta"]), "repetida": True}
-                res = app.recepciones.registrar_llegada([(x.codigo, x.cantidad) for x in datos.lineas], datos.orden_id, datos.nota)
+                res = app.recepciones.registrar_llegada([(x.codigo, x.cantidad) for x in datos.lineas], datos.orden_id, datos.nota, datos.notas)
                 app.negocio.ejecutar("INSERT INTO solicitudes(id, usuario_id, creada, respuesta) VALUES(?,?,?,?)",
                                      (sid, s.usuario_id, ahora(), json.dumps(res)))
                 return {**res, "repetida": False}
         except ErrorAuth as e:
             raise HTTPException(403, str(e))
+        except ErrorNotaRequerida as e:
+            raise http_nota_requerida(e, app)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    # ------------------------------------------------------- web app (iPhone / navegador)
+    from .web_estatica import registrar as _registrar_web_app
+    _registrar_web_app(api)
 
     from .rutas_negocio import registrar as _registrar_negocio
     _registrar_negocio(api, app, sesion_actual)
@@ -407,7 +473,7 @@ def crear_app(app, *, ttl_sesion: int = TTL_SESION, intervalo_eventos: float = 0
         if not s.es_root:
             raise HTTPException(403, "Solo el usuario root puede ver el estado del servidor")
         info = {"version": VERSION, "esquema": app.negocio.get_meta("esquema"), "ultimo_cambio": app.auditoria.ultimo_id(),
-                "sesiones_activas": sesiones.activas(), "canales_en_vivo": conectados["ws"],
+                "sesiones_activas": sesiones.activas(), "sesiones_recuperadas": sesiones.recuperadas, "canales_en_vivo": conectados["ws"],
                 "clave_provisional": app.usuarios.hay_clave_provisional()}
         try:
             libre = shutil.disk_usage(app.rutas.datos).free

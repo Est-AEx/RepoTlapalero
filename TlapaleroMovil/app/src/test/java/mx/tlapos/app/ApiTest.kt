@@ -31,6 +31,17 @@ class ApiTest {
         assertEquals("Bearer abc123", srv.takeRequest().getHeader("Authorization"))
     }
 
+    @Test fun aceptarSugerenciasManda_codigos_y_confianza() = runBlocking {
+        ok("""{"aceptadas":["0001"]}""")
+        assertEquals(listOf("0001"), api.aceptarSugerencias(listOf("0001"), "media").aceptadas)
+        val r = srv.takeRequest()
+        assertEquals("/inventario/sugerencias/aceptar", r.path)
+        val j = JsonTlap.parseToJsonElement(r.body.readUtf8()).jsonObject
+        assertEquals("0001", j["codigos"]!!.jsonArray[0].jsonPrimitive.content); assertEquals("media", j["solo_confianza"]!!.jsonPrimitive.content)
+        ok("""{"aceptadas":[]}"""); api.aceptarSugerencias(null)
+        assertFalse(JsonTlap.parseToJsonElement(srv.takeRequest().body.readUtf8()).jsonObject.containsKey("codigos"))
+    }
+
     @Test fun errorDeNegocioTraeElMensajeEnEspanol() = runBlocking {
         srv.enqueue(MockResponse().setResponseCode(400).setBody("""{"detail":"Sin existencia suficiente de 0000"}"""))
         val e = runCatching { api.alertas() }.exceptionOrNull() as ApiError
@@ -91,5 +102,14 @@ class ApiTest {
     @Test fun direccionDelServidorSeNormaliza() {
         assertEquals("http://192.168.1.5:8000", Store.normalizar(" 192.168.1.5:8000/ "))
         assertEquals("https://x.mx", Store.normalizar("https://x.mx/")); assertEquals("", Store.normalizar("  "))
+    }
+
+    @Test fun notaRequeridaSeConvierteEnExcepcionConLosProductos() = runBlocking {
+        srv.enqueue(MockResponse().setResponseCode(409).setBody("""{"detail":{"detalle":"Falta la nota","codigo":"nota_requerida","productos":[{"codigo":"A1","descripcion":"Martillo"}]}}"""))
+        val e = runCatching { api.ajustar("A1", 3, "alta") }.exceptionOrNull() as NotaRequerida
+        assertEquals(listOf("A1"), e.productos.map { it.codigo }); assertEquals("Martillo", e.productos[0].descripcion)
+        ok("""{"codigo":"A1","existencia":3}""")
+        api.ajustar("A1", 3, "alta", nota = "caja A mueble B")
+        srv.takeRequest(); assertEquals("caja A mueble B", cuerpo()["nota"]!!.jsonPrimitive.content)
     }
 }

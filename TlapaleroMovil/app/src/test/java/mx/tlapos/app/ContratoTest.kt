@@ -67,6 +67,29 @@ class ContratoTest {
         assertNotNull(leer("inventario_control", ResultadoAjuste.serializer()).alerta)
         assertEquals(7, leer("inventario_ajuste", ResultadoAjuste.serializer()).existencia)
         assertTrue(leer("escaneo", Escaneo.serializer()).ok)
+        assertEquals("Estante 3", leer("inventario_lista", ListSerializer(FilaInventario.serializer())).first { it.codigo == "0001" }.nota.substringBefore(","))
+    }
+
+    @Test fun sugerenciasDeStock() {
+        val r = leer("sugerencias", RespuestaSugerencias.serializer())
+        assertEquals(0.9, r.ajustes.servicio, 0.0001)
+        val s = r.sugerencias.single()
+        assertEquals("0001", s.codigo)
+        assertTrue(s.cambia && s.minimoSugerido != null && s.granVenta!! > s.minimoSugerido!!)
+        assertTrue(s.razon.contains("por semana"))
+        assertEquals(listOf("0001"), leer("sugerencias_aceptar", SugerenciasAceptadas.serializer()).aceptadas)
+    }
+
+    @Test fun notaRequeridaDelServidorSeEntiendeEnLaApp() {
+        val (status, texto) = cuerpo("nota_requerida")
+        assertEquals(409, status)
+        val srv = okhttp3.mockwebserver.MockWebServer().also { it.start() }
+        try {
+            srv.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(409).setBody(texto.toString()))
+            val e = runCatching { kotlinx.coroutines.runBlocking { mx.tlapos.app.data.Api(srv.url("/").toString().trimEnd('/')).controlar("0000", 4, 5, true) } }
+                .exceptionOrNull() as mx.tlapos.app.data.NotaRequerida
+            assertEquals("0000", e.productos.single().codigo)
+        } finally { srv.shutdown() }
     }
 
     @Test fun pedidosYRecepciones() {

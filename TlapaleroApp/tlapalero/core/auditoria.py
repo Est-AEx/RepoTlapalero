@@ -145,7 +145,7 @@ def _inv(srv, a, k):
     codigo = (a[0] if a else k.get("codigo") or "").upper()
     fila = next((f for f in srv.listar(codigo) if f["codigo"] == codigo), None)
     return {"codigo": codigo, "existencia": fila["existencia"], "minimo": fila["minimo"],
-            "minimo_propio": fila["minimo_propio"]} if fila else {"codigo": codigo, "controlado": False}
+            "minimo_propio": fila["minimo_propio"], "gran_venta": fila.get("gran_venta")} if fila else {"codigo": codigo, "controlado": False}
 
 
 def _reg(srv, a, k):
@@ -165,7 +165,9 @@ INSTRUMENTADOS: dict[str, dict[str, tuple[str, str, dict]]] = {
     "inventario": {
         "registrar": ("inventario.registrar", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
         "ajustar": ("inventario.ajustar", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
+        "fijar_nota": ("inventario.nota", "inventario", dict(eid=_primero, detalle=lambda a, k, r: f"nota: {a[1] if len(a) > 1 else k.get('nota', '')}")),
         "fijar_minimo": ("inventario.minimo", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
+        "fijar_plan": ("inventario.plan", "inventario", dict(eid=_primero, antes=_inv, despues=lambda s, a, k, r: _inv(s, a, k))),
         "fijar_minimo_global": ("inventario.minimo_global", "inventario", dict(eid=lambda a, k, r=None: "global")),
         "quitar": ("inventario.quitar", "inventario", dict(eid=_primero, antes=_inv)),
         "escanear": ("inventario.escaneo", "inventario", dict(

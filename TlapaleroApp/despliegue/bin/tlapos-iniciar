@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Inicia el servidor de TlapOS preguntando si arrancar igual que la última vez o elegir el modo (local / red privada).
+#   sudo tlapos-iniciar                       pregunta
+#   sudo tlapos-iniciar --igual               sin preguntar, igual que la última vez
+#   sudo tlapos-iniciar --arranque preguntar  al encender la compu el servidor espera a que lo inicies tú
+#   sudo tlapos-iniciar --arranque automatico al encender arranca solo, igual que la última vez
+export PYTHONPATH=/opt/tlapalero/app
+export TLAPALERO_DATOS="${TLAPALERO_DATOS:-/var/lib/tlapalero}"
+exec /opt/tlapalero/venv/bin/python -m tlapalero.servidor.iniciar "$@"

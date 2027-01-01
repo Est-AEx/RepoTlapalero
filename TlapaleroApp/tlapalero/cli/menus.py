@@ -5,6 +5,7 @@ Todo cambio se guarda al instante (ver ``Aplicacion.modificar``): no hace falta 
 from __future__ import annotations
 
 import functools
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -18,6 +19,11 @@ from .usuarios import MenuUsuarios
 from .negocio import MenuNegocio
 
 ERRORES = (ErrorGestion, ErrorPrecios, ValueError)
+
+# Desde una terminal que entra por la VPN (TLAPALERO_ORIGEN=remoto) solo se ofrece esto: consultar, cotizar e inventario.
+# Es el mismo límite que el servidor aplica a la app del celular: nada de ventas, precios, facturas, usuarios ni respaldos.
+PERMITIDAS_REMOTO = ("Generar catálogo de códigos de barras", "Generar cotización", "Generar lista de precios",
+                     "Ver resumen de configuración", "Inventario y pedidos", "Códigos de barras de fabricantes")
 
 
 def seguro(fn: Callable) -> Callable:
@@ -44,6 +50,7 @@ class MenuPrincipal:
         self.negocio = MenuNegocio(self)
         self.datos = MenuDatos(self)
         self.seguridad = MenuUsuarios(self)
+        self.remoto = os.environ.get("TLAPALERO_ORIGEN", "local") == "remoto"
 
     # ------------------------------------------------------------------ raíz
     def ejecutar(self) -> None:
@@ -58,7 +65,7 @@ class MenuPrincipal:
         if r:
             self.io.decir(f"\nPrimer arranque: datos importados del prototipo {r}")
         self.negocio.aviso_inicio()
-        self.io.menu(f"{self.app.nombre_programa} - SISTEMA DE CATÁLOGO (consola)", [
+        opciones = [
             ("Generar catálogo de códigos de barras", self.generar_catalogo),
             ("Generar cotización", self.cotizacion),
             ("Generar lista de precios", self.generar_lista),
@@ -83,7 +90,12 @@ class MenuPrincipal:
             ("Usuarios y seguridad", self.seguridad.menu),
             ("Claves SAT (para facturar)", self.datos.menu_sat),
             ("Códigos de barras de fabricantes", self.datos.menu_codigos),
-        ], texto_salir="Salir (todo ya está guardado)")
+        ]
+        titulo = f"{self.app.nombre_programa} - SISTEMA DE CATÁLOGO (consola)"
+        if self.remoto:
+            opciones = [o for o in opciones if o[0] in PERMITIDAS_REMOTO]
+            titulo += " · TERMINAL POR VPN (solo consultar, cotizar e inventario)"
+        self.io.menu(titulo, opciones, texto_salir="Salir (todo ya está guardado)")
 
     # ------------------------------------------------------------- utilidades
     def _tabla(self, filas: list[list], encabezados: list[str]) -> None:

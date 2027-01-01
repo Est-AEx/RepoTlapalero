@@ -17,6 +17,8 @@ from typing import Any, Callable, Optional
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel
 
+from ..core.inventario import ErrorNotaRequerida
+from .errores import http_nota_requerida
 from ..core.usuarios import ErrorAuth
 from ..storage.negocio_store import ahora
 
@@ -76,7 +78,12 @@ class AplicarPreciosIn(BaseModel):
     solicitud_id: str = ""
 
 
+class NotaIn(BaseModel):
+    nota: str = ""
+
+
 class AjusteIn(BaseModel):
+    nota: str = ""                     # nota de producto (obligatoria si el producto estaba agotado)
     delta: int
     motivo: str = "ajuste"
     permitir_negativo: bool = False
@@ -88,10 +95,22 @@ class ControlIn(BaseModel):
     minimo: Optional[int] = None
     fijar_minimo: bool = False         # True: aplicar ``minimo`` (aunque sea None = usar el global)
     motivo: str = "alta / conteo"
+    nota: str = ""                     # nota de producto (obligatoria si el producto es nuevo o estaba agotado)
 
 
 class ValorIn(BaseModel):
     valor: int
+
+
+class AceptarSugerenciasIn(BaseModel):
+    codigos: Optional[list[str]] = None        # None = todas las que cambian
+    solo_confianza: Optional[str] = None       # 'media' o 'alta' = ignorar las de poca confianza
+
+
+class AjustesReposicionIn(BaseModel):
+    servicio: Optional[float] = None
+    tope_dinero: Optional[float] = None
+    entrega_dias: Optional[int] = None
 
 
 class MarcaIn(BaseModel):
@@ -104,6 +123,7 @@ class CantidadIn(BaseModel):
 
 class RecibirIn(BaseModel):
     cantidad: Optional[int] = None
+    nota: str = ""
 
 
 class ExternoIn(BaseModel):
@@ -194,6 +214,8 @@ def registrar(api, app, sesion_actual) -> None:
                 return _plano(fn())
         except ErrorAuth as e:
             raise HTTPException(403, str(e))
+        except ErrorNotaRequerida as e:
+            raise http_nota_requerida(e, app)
         except KeyError as e:
             raise HTTPException(404, f"No existe: {e.args[0] if e.args else ''}")
         except ValueError as e:
@@ -221,6 +243,8 @@ def registrar(api, app, sesion_actual) -> None:
                 return {**res, "repetida": False} if isinstance(res, dict) else {"resultado": res, "repetida": False}
         except ErrorAuth as e:
             raise HTTPException(403, str(e))
+        except ErrorNotaRequerida as e:
+            raise http_nota_requerida(e, app)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -424,6 +448,22 @@ def registrar(api, app, sesion_actual) -> None:
     def lista_pedidos(estado: Optional[str] = None, ctx=Depends(sesion_actual)):
         return correr(ctx, lambda: app.inventario.pedidos(estado))
 
+    @api.get("/inventario/sugerencias")
+    def sugerencias_stock(solo_cambios: bool = False, prefijo: str = "", ctx=Depends(sesion_actual)):
+        """Mínimo y «gran venta» sugeridos con las ventas reales (no cambia nada hasta que se acepten)."""
+        return correr(ctx, lambda: {"ajustes": app.reposicion.ajustes(),
+                                    "sugerencias": app.reposicion.sugerencias(solo_cambios, prefijo)})
+
+    @api.post("/inventario/sugerencias/aceptar")
+    def aceptar_sugerencias(d: AceptarSugerenciasIn, ctx=Depends(sesion_actual)):
+        if d.solo_confianza not in (None, "baja", "media", "alta"):
+            raise HTTPException(400, "solo_confianza debe ser baja, media o alta")
+        return correr(ctx, lambda: {"aceptadas": app.reposicion.aceptar(d.codigos, d.solo_confianza)})
+
+    @api.put("/inventario/sugerencias/ajustes")
+    def ajustes_sugerencias(d: AjustesReposicionIn, ctx=Depends(sesion_actual)):
+        return correr(ctx, lambda: app.reposicion.fijar_ajustes(d.servicio, d.tope_dinero, d.entrega_dias))
+
     @api.put("/inventario/minimo-global")
     def minimo_global(d: ValorIn, ctx=Depends(sesion_actual)):
         return correr(ctx, lambda: (app.inventario.fijar_minimo_global(d.valor), {"minimo_global": d.valor})[1])
@@ -433,18 +473,25 @@ def registrar(api, app, sesion_actual) -> None:
         def f():
             c, al = codigo.upper(), None
             if d.existencia is not None:
-                al = app.inventario.registrar(c, d.existencia, d.minimo if d.fijar_minimo else None, d.motivo)
+                al = app.inventario.registrar(c, d.existencia, d.minimo if d.fijar_minimo else None, d.motivo, d.nota)
             if d.fijar_minimo and d.existencia is None:
                 al = app.inventario.fijar_minimo(c, d.minimo)
             return {"existencia": app.inventario.existencia(c), "minimo": app.inventario.minimo_de(c),
                     "alerta": (dataclasses.asdict(al) | {"texto": al.texto}) if al else None}
         return correr(ctx, f)
 
+    @api.put("/inventario/{codigo}/nota")
+    def fijar_nota(codigo: str, d: NotaIn, ctx=Depends(sesion_actual)):
+        def f():
+            app.inventario.fijar_nota(codigo.upper(), d.nota)
+            return {"nota": app.inventario.nota_de(codigo.upper())}
+        return correr(ctx, f)
+
     @api.post("/inventario/{codigo}/ajuste")
     def ajustar(codigo: str, d: AjusteIn, ctx=Depends(sesion_actual)):
         def f():
             c = codigo.upper()
-            al = app.inventario.ajustar(c, d.delta, d.motivo, "app móvil", d.permitir_negativo)
+            al = app.inventario.ajustar(c, d.delta, d.motivo, "app móvil", d.permitir_negativo, d.nota)
             return {"existencia": app.inventario.existencia(c), "alerta": (dataclasses.asdict(al) | {"texto": al.texto}) if al else None}
         return una_vez(ctx, d.solicitud_id, f)
 
@@ -460,7 +507,7 @@ def registrar(api, app, sesion_actual) -> None:
     def recibir(codigo: str, d: RecibirIn, ctx=Depends(sesion_actual)):
         def f():
             c = codigo.upper()
-            al = app.inventario.recibir(c, d.cantidad)
+            al = app.inventario.recibir(c, d.cantidad, d.nota)
             return {"existencia": app.inventario.existencia(c), "alerta": (dataclasses.asdict(al) | {"texto": al.texto}) if al else None}
         return correr(ctx, f)
 

@@ -1,0 +1,14 @@
+{
+  "name": "TlapOS",
+  "short_name": "TlapOS",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#fff7e1",
+  "theme_color": "#f7b844",
+  "lang": "es",
+  "icons": [
+    {"src": "/app/icono-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/app/icono-180.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}

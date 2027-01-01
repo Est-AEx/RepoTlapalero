@@ -19,7 +19,9 @@ _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS inventario (
     codigo      TEXT PRIMARY KEY,
     existencia  INTEGER NOT NULL,
-    minimo      INTEGER                      -- NULL = usar el mínimo global
+    minimo      INTEGER,                     -- NULL = usar el mínimo global
+    nota        TEXT NOT NULL DEFAULT '',    -- nota de producto: dónde está guardado, para quién es, etc.
+    gran_venta  INTEGER                      -- cuánto tener por si cae un pedido grande (NULL = el doble del mínimo)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS movimientos (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -137,6 +139,14 @@ CREATE TABLE IF NOT EXISTS proveedores (
     creado        TEXT NOT NULL,
     actualizado   TEXT NOT NULL
 );
+-- Sesiones del servidor: sobreviven a un reinicio (se guarda solo el hash del token, nunca el token).
+CREATE TABLE IF NOT EXISTS sesiones_servidor (
+    token_hash TEXT PRIMARY KEY,
+    usuario_id INTEGER NOT NULL,
+    inicio     TEXT NOT NULL,
+    expira     REAL NOT NULL                                  -- segundos desde 1970 (hora del reloj)
+);
+
 CREATE TABLE IF NOT EXISTS usuarios (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     usuario            TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -252,6 +262,16 @@ class NegocioStore:
             self.set_meta("esquema", "5")
         if version < 6:                      # pedidos realizados e ingreso con cotejo: las tablas las crea _ESQUEMA
             self.set_meta("esquema", "6")
+        if version < 7:                      # nota de producto en el inventario
+            if "nota" not in {f["name"] for f in self.consultar("PRAGMA table_info(inventario)")}:
+                self.ejecutar("ALTER TABLE inventario ADD COLUMN nota TEXT NOT NULL DEFAULT ''")
+            self.set_meta("esquema", "7")
+        if version < 8:                      # sesiones persistentes: la tabla la crea _ESQUEMA
+            self.set_meta("esquema", "8")
+        if version < 9:                      # «gran venta» aprobada desde las sugerencias de stock
+            if "gran_venta" not in {f["name"] for f in self.consultar("PRAGMA table_info(inventario)")}:
+                self.ejecutar("ALTER TABLE inventario ADD COLUMN gran_venta INTEGER")
+            self.set_meta("esquema", "9")
 
     def cerrar(self) -> None:
         with self._lock:

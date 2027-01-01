@@ -135,8 +135,28 @@ data class ResumenVentas(
 @Serializable
 data class FilaInventario(
     val codigo: String, val descripcion: String = "", val existencia: Int = 0, val minimo: Int? = null,
-    @SerialName("minimo_propio") val minimoPropio: Boolean = false, val nivel: String? = null,
+    @SerialName("minimo_propio") val minimoPropio: Boolean = false, val nivel: String? = null, val nota: String = "",
+    @SerialName("gran_venta") val granVenta: Int? = null,
 )
+
+// ------------------------------------------------------------------ sugerencias de stock
+@Serializable
+data class SugerenciaStock(
+    val codigo: String, val descripcion: String = "", val existencia: Int = 0,
+    @SerialName("minimo_actual") val minimoActual: Int = 0, @SerialName("minimo_propio") val minimoPropio: Boolean = false,
+    @SerialName("minimo_sugerido") val minimoSugerido: Int? = null, @SerialName("gran_venta") val granVenta: Int? = null,
+    @SerialName("demanda_semanal") val demandaSemanal: Double = 0.0, @SerialName("entrega_dias") val entregaDias: Int? = null,
+    val ventas: Int = 0, val confianza: String = "ninguna", val estado: String = "sin_datos", val topado: Boolean = false, val razon: String = "",
+) { val cambia: Boolean get() = estado == "subir" || estado == "bajar" }
+
+@Serializable
+data class AjustesReposicion(val servicio: Double = 0.9, @SerialName("tope_dinero") val topeDinero: Double = 0.0, @SerialName("entrega_dias") val entregaDias: Int = 7)
+
+@Serializable
+data class RespuestaSugerencias(val ajustes: AjustesReposicion = AjustesReposicion(), val sugerencias: List<SugerenciaStock> = emptyList())
+
+@Serializable
+data class SugerenciasAceptadas(val aceptadas: List<String> = emptyList())
 
 @Serializable
 data class FilaPedido(

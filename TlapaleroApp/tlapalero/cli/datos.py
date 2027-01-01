@@ -257,7 +257,7 @@ class MenuDatos:
             t = self.io.preguntar("Código")
             if not t:
                 return
-            r = self.app.inventario.escanear(t)
+            r = self.m.negocio.con_nota(lambda n: self.app.inventario.escanear(t, nota=next(iter(n.values()), "")))
             if r["ok"]:
                 self.io.decir(f"   ✓ +{r['cantidad']}  {r['descripcion']} ({r['codigo']}): {r['antes'] or 0} → {r['despues']}"
                               + ("  [alta nueva]" if r["nuevo"] else ""))

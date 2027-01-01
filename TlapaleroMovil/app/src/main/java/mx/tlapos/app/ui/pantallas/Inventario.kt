@@ -18,7 +18,7 @@ import mx.tlapos.app.ui.*
 
 @Composable
 fun PantallaInventario(vm: AppVM) {
-    val titulos = listOf("Existencias", "Alertas", "Por pedir", "Pedidos realizados", "Ingreso de pedidos")
+    val titulos = listOf("Existencias", "Alertas", "Por pedir", "Pedidos realizados", "Ingreso de pedidos", "Sugerencias de stock")
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = vm.inventarioTab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.surface) {
             titulos.forEachIndexed { i, t -> Tab(selected = vm.inventarioTab == i, onClick = { vm.inventarioTab = i }, text = { Text(t, maxLines = 1) }) }
@@ -29,6 +29,7 @@ fun PantallaInventario(vm: AppVM) {
                 TAB_ALERTAS -> TabAlertas(vm)
                 TAB_POR_PEDIR -> TabPorPedir(vm)
                 TAB_PEDIDOS -> TabPedidos(vm)
+                TAB_SUGERENCIAS -> TabSugerencias(vm)
                 else -> PantallaIngreso(vm)
             }
         }
@@ -56,7 +57,8 @@ private fun TabExistencias(vm: AppVM) {
             lista.mostrar(vm, vacio = "No hay artículos controlados todavía. Da de alta existencias desde el detalle de un producto.") { l ->
                 LazyColumn { items(l, key = { it.codigo }) { f ->
                     Row(Modifier.fillMaxWidth().clickable { elegido = f.codigo }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) { Text(f.descripcion, maxLines = 2); Text("${f.codigo} · mínimo ${f.minimo ?: "—"}${if (f.minimoPropio) "" else " (global)"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Column(Modifier.weight(1f)) { Text(f.descripcion, maxLines = 2); Text("${f.codigo} · mínimo ${f.minimo ?: "—"}${if (f.minimoPropio) "" else " (global)"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (f.nota.isNotBlank()) Text("📝 ${f.nota}", fontSize = 12.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (f.nivel == "agotado" || f.nivel == "bajo") Etiqueta(rolNivel(f.nivel), if (f.nivel == "agotado") "Agotado" else "Bajo")
                         Existencia(f.existencia)
                     }
@@ -76,7 +78,7 @@ private fun EscanearMas(vm: AppVM) {
     PanelEscaneo({ texto ->
         val llave = pendiente?.takeIf { it.first == texto }?.second ?: nuevaSolicitud()
         pendiente = texto to llave
-        vm.accion(scope) { ultimo = vm.api.escanear(texto, llave); pendiente = null }
+        vm.accionNota(scope) { n -> ultimo = vm.api.escanear(texto, llave, nota = n.values.firstOrNull().orEmpty()); pendiente = null }
     }, alto = 150)
     ultimo?.let { e ->
         if (e.ok) Etiqueta(if (e.alerta != null) "bajo" else "ok", "+${e.cantidad} ${e.descripcion.ifBlank { e.codigo }}: ${e.antes ?: 0} → ${e.despues}${e.alerta?.let { " · $it" } ?: ""}")
@@ -94,8 +96,14 @@ private fun DetalleInventario(vm: AppVM, codigo: String, alVolver: () -> Unit) {
     var minimo by remember(codigo) { mutableStateOf("") }
     var conteo by remember(codigo) { mutableStateOf("") }
     var quitar by remember { mutableStateOf(false) }
+    val fila = cargar(vm, codigo) { it.inventario(codigo) }
+    var nota by remember(codigo) { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { BotonVolver(alVolver = alVolver) }
+        item { Tarjeta { Titulo("Nota de producto")
+            val actual = fila.valor?.firstOrNull { it.codigo == codigo }?.nota.orEmpty()
+            CampoTexto(nota ?: actual, { nota = it.take(300) }, "Dónde está guardado, para quién es…")
+            Boton("Guardar nota", Modifier.padding(top = 6.dp), primario = false, habilitado = nota != null && nota != actual) { vm.accion(scope) { vm.api.fijarNota(codigo, nota.orEmpty()); nota = null; vm.avisar("Nota guardada") } } } }
         item { prod.mostrar(vm) { p -> Tarjeta { Text(p.nombre, style = MaterialTheme.typography.titleMedium); Text(p.codigo, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) { Text("En existencia: "); Existencia(p.existencia) }
             Dato("Mínimo", p.minimo?.toString() ?: "—") } } }
@@ -104,10 +112,10 @@ private fun DetalleInventario(vm: AppVM, codigo: String, alVolver: () -> Unit) {
             Opciones(listOf(1 to "Sumar", -1 to "Restar"), if (delta < 0) -1 else 1, { s -> delta = kotlin.math.abs(delta) * s })
             CampoTexto(motivo, { motivo = it }, "Motivo (merma, devolución…)", Modifier.padding(top = 6.dp))
             Boton("Aplicar ${if (delta >= 0) "+" else ""}$delta", Modifier.fillMaxWidth().padding(top = 6.dp), habilitado = delta != 0) {
-                vm.accion(scope) { val r = vm.api.ajustar(codigo, delta, motivo.ifBlank { "ajuste" }); delta = 0; motivo = ""; vm.avisar("Existencia: ${r.existencia}") } } } }
+                vm.accionNota(scope) { n -> val r = vm.api.ajustar(codigo, delta, motivo.ifBlank { "ajuste" }, nota = n[codigo].orEmpty()); delta = 0; motivo = ""; vm.avisar("Existencia: ${r.existencia}") } } } }
         item { Tarjeta { Titulo("Conteo físico")
             CampoTexto(conteo, { conteo = it }, "Existencia real contada", teclado = androidx.compose.ui.text.input.KeyboardType.Number)
-            Boton("Fijar existencia", Modifier.padding(top = 6.dp), habilitado = enteroDe(conteo) != null) { vm.accion(scope) { vm.api.controlar(codigo, enteroDe(conteo), null, false); conteo = ""; vm.avisar("Existencia fijada") } }
+            Boton("Fijar existencia", Modifier.padding(top = 6.dp), habilitado = enteroDe(conteo) != null) { vm.accionNota(scope) { n -> vm.api.controlar(codigo, enteroDe(conteo), null, false, n[codigo].orEmpty()); conteo = ""; vm.avisar("Existencia fijada") } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             CampoTexto(minimo, { minimo = it }, "Mínimo propio (vacío = usar el global)", teclado = androidx.compose.ui.text.input.KeyboardType.Number)
             Boton("Guardar mínimo", Modifier.padding(top = 6.dp), primario = false) { vm.accion(scope) { vm.api.controlar(codigo, null, enteroDe(minimo), true); minimo = ""; vm.avisar("Mínimo guardado") } } } }

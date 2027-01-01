@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mx.tlapos.app.AppVM
+import mx.tlapos.app.PedirNotas
 import mx.tlapos.app.data.*
 
 /** true en tablet o teléfono horizontal: las listas muestran lista + detalle lado a lado. */
@@ -167,6 +168,34 @@ fun <T> ListaDetalle(seleccion: T?, alVolver: () -> Unit, lista: @Composable () 
 /** Lanza una acción de red desde un botón, atrapando errores en la barra inferior. */
 fun AppVM.accion(scope: CoroutineScope, ocupado: ((Boolean) -> Unit)? = null, bloque: suspend () -> Unit) {
     scope.launch { ocupado?.invoke(true); try { seguro(bloque) } finally { ocupado?.invoke(false) } }
+}
+
+/**
+ * Como ``accion`` pero para operaciones que meten piezas al inventario: si el servidor dice que falta la NOTA DE PRODUCTO
+ * (producto nuevo o agotado) se abre el diálogo para escribirla y la operación se repite con ``notas`` = {código: nota}.
+ */
+fun AppVM.accionNota(scope: CoroutineScope, ocupado: ((Boolean) -> Unit)? = null, bloque: suspend (Map<String, String>) -> Unit) {
+    scope.launch {
+        ocupado?.invoke(true)
+        try { seguro { try { bloque(emptyMap()) } catch (e: NotaRequerida) { notasPendientes = PedirNotas(e.productos, bloque) } } } finally { ocupado?.invoke(false) }
+    }
+}
+
+/** Ventana que pide la nota de producto de cada artículo que entra nuevo o agotado (obligatoria, una sola vez). */
+@Composable
+fun DialogoNotas(vm: AppVM) {
+    val p = vm.notasPendientes ?: return
+    val scope = rememberCoroutineScope()
+    val notas = remember(p) { mutableStateMapOf<String, String>() }
+    AlertDialog(onDismissRequest = { vm.notasPendientes = null }, title = { Text("Nota de producto") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Entran al inventario productos nuevos o agotados. Anota algo importante de cada uno (p. ej. «pedido por Juan, guardado en la caja A del mueble B»).", fontSize = 13.sp)
+            p.productos.forEach { x -> OutlinedTextField(notas[x.codigo].orEmpty(), { notas[x.codigo] = it.take(300) }, label = { Text(x.descripcion.ifBlank { x.codigo }) },
+                supportingText = { Text(x.codigo) }, modifier = Modifier.fillMaxWidth()) }
+        } },
+        confirmButton = { TextButton({ vm.notasPendientes = null; vm.accionNota(scope) { _ -> p.reintentar(notas.toMap()) } },
+            enabled = p.productos.all { notas[it.codigo].orEmpty().isNotBlank() }) { Text("Guardar y continuar") } },
+        dismissButton = { TextButton({ vm.notasPendientes = null }) { Text("Cancelar") } })
 }
 
 /** Selector de producto: busca por código, código de barras o texto. Lo usan cotizar, vender, ingreso, pedidos y ajustes. */

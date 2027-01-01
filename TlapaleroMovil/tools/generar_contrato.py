@@ -45,8 +45,11 @@ u = lambda n, ruta, js: guardar(n, c.put(ruta, headers=H, json=js))
 
 for cod, pr in (("0000", 100.0), ("0001", 200.0), ("0002", 50.5)):
     c.put(f"/precios/{cod}", headers=H, json={"precio": pr})
-u("inventario_control", "/inventario/0000", {"existencia": 4, "minimo": 5, "fijar_minimo": True})
-c.put("/inventario/0001", headers=H, json={"existencia": 10, "minimo": 2, "fijar_minimo": True})
+# producto nuevo sin nota → 409 «nota_requerida» (la app abre el diálogo y repite con la nota)
+guardar("nota_requerida", c.put("/inventario/0000", headers=H, json={"existencia": 4, "minimo": 5, "fijar_minimo": True}))
+u("inventario_control", "/inventario/0000", {"existencia": 4, "minimo": 5, "fijar_minimo": True, "nota": "Pedido por Juan, caja A del mueble B"})
+c.put("/inventario/0001", headers=H, json={"existencia": 10, "minimo": 2, "fijar_minimo": True, "nota": "Estante 3"})
+u("nota_fijar", "/inventario/0001/nota", {"nota": "Estante 3, fondo"})
 g("materiales", "/catalogo/materiales")
 g("subtipos", "/catalogo/subtipos", params={"material": "0"})
 g("medidas", "/catalogo/medidas", params={"material": "0", "subtipo": "00"})
@@ -78,7 +81,7 @@ g("inventario_alertas", "/inventario/alertas")
 g("inventario_pedidos", "/inventario/pedidos")
 g("inventario_movimientos", "/inventario/0000/movimientos")
 p("inventario_ajuste", "/inventario/0001/ajuste", {"delta": -1, "motivo": "merma"})
-p("escaneo", "/inventario/escanear", {"codigo": "0002", "solicitud_id": "contrato-escaneo-1"})
+p("escaneo", "/inventario/escanear", {"codigo": "0002", "solicitud_id": "contrato-escaneo-1", "nota": "Llegó suelto, bodega"})
 g("resolver", "/codigos/resolver", params={"texto": "0001"})
 oid = p("pedido_crear", "/pedidos", {"lineas": [{"codigo": "0000", "cantidad": 5}, {"codigo": "0001", "cantidad": 3}], "proveedor_id": 1})["id"]
 g("pedidos_lista", "/pedidos")
@@ -95,4 +98,16 @@ g("negocio", "/negocio")
 g("usuarios", "/usuarios")
 g("auditoria", "/auditoria", params={"limite": 5})
 g("auditoria_verificar", "/auditoria/verificar")
+
+# --- sugerencias de stock: 20 semanas de ventas simuladas del producto 0001 (se siembran directo en la base, con fechas pasadas)
+from datetime import datetime, timedelta
+_F = "%Y-%m-%d %H:%M:%S"
+_hoy = datetime.now()
+app.negocio.ejecutar("UPDATE movimientos SET fecha=? WHERE codigo='0001'", ((_hoy - timedelta(days=140)).strftime(_F),))
+for _k in range(20):
+    _cur = app.negocio.ejecutar("INSERT INTO ventas(fecha, total) VALUES(?,?)", ((_hoy - timedelta(days=3 + 7 * _k)).strftime(_F), 400.0))
+    app.negocio.ejecutar("INSERT INTO venta_items(folio, codigo, descripcion, cantidad, precio, subtotal) VALUES(?,?,?,?,?,?)",
+                         (_cur.lastrowid, "0001", "x", 2, 200.0, 400.0))
+g("sugerencias", "/inventario/sugerencias", params={"solo_cambios": True})
+p("sugerencias_aceptar", "/inventario/sugerencias/aceptar", {"codigos": ["0001"]})
 print("grabados", len(list(DESTINO.glob('*.json'))), "archivos en", DESTINO)

@@ -38,7 +38,7 @@ def test_crear_y_verificar(datos_vivos, tmp_path):
     r = rp.verificar_respaldo(f)
     assert r["ok"], r["problemas"]
     m = r["manifiesto"]
-    assert m["ventas"] == 5 and m["esquema"] == "6" and m["ultimo_cambio"] > 5 and not m["con_imagenes"]
+    assert m["ventas"] == 5 and m["esquema"] == "9" and m["ultimo_cambio"] > 5 and not m["con_imagenes"]
     assert {"negocio.db", "tlapalero.db", "config.json"} <= set(m["archivos"])
 
 
@@ -212,7 +212,7 @@ def test_el_estado_del_servidor_informa_el_ultimo_respaldo(app):
         f = rp.crear_respaldo(app.rutas.datos, resp)
         r = c.get("/estado", headers=h).json()
         assert r["respaldo"]["archivo"] == f.name and r["respaldo"]["antiguedad_horas"] < 0.1
-        assert r["esquema"] == "6" and r["clave_provisional"] is False and r["disco_libre_mb"] > 0
+        assert r["esquema"] == "9" and r["clave_provisional"] is False and r["disco_libre_mb"] > 0
 
 
 def test_los_respaldos_no_son_legibles_por_todos(datos_vivos, tmp_path):

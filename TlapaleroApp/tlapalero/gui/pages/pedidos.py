@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
                                QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from ..escaneo import mostrar_mensaje, pitar
-from ..util import DERECHA, avisar, celda, celda_existencia, confirmar, fila_seleccionada, pintar, seguro, tabla
+from ..util import DERECHA, avisar, celda, celda_existencia, confirmar, con_nota, fila_seleccionada, pintar, seguro, tabla
 
 SIN_PEDIDO = "— Sin pedido (ingreso libre) —"
 
@@ -344,7 +344,9 @@ class TabIngresoPedidos(QWidget):
         if not self.llegan:
             return avisar(self, "Escanea o captura al menos un producto que haya llegado.")
         oid = self._orden_id()
-        r = self.app.recepciones.registrar_llegada(list(self.llegan.items()), oid, self.nota.text())
+        r = con_nota(self, self.app, lambda n: self.app.recepciones.registrar_llegada(list(self.llegan.items()), oid, self.nota.text(), n))
+        if r is None:
+            return
         self.llegan.clear()
         self.nota.clear()
         partes = [f"Recepción #{r['recepcion_id']} guardada: {sum(x['cantidad'] for x in r['lineas'])} pieza(s)."]

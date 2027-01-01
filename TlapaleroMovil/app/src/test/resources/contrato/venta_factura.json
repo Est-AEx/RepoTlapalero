@@ -3,7 +3,7 @@
  "cuerpo": {
   "venta": {
    "folio": 2,
-   "fecha": "2026-12-31 02:22:22",
+   "fecha": "2026-12-31 04:05:39",
    "total": 400.0,
    "cliente": "Constructora Uno",
    "pago": "tarjeta",
@@ -36,8 +36,8 @@
     "direccion": "",
     "notas": "",
     "activo": 1,
-    "creado": "2026-12-31 02:22:22",
-    "actualizado": "2026-12-31 02:22:22"
+    "creado": "2026-12-31 04:05:39",
+    "actualizado": "2026-12-31 04:05:39"
    },
    "corte_id": null,
    "exportada_en": null,

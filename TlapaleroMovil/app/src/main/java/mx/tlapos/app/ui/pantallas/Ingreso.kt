@@ -158,7 +158,7 @@ private fun Cotejo(vm: AppVM, ordenResumen: Orden?, alVolver: () -> Unit, alTerm
                 // La misma llave solo se reutiliza si es EXACTAMENTE la misma llegada (reintento tras un corte); si cambió algo, llave nueva.
                 val id = intento?.takeIf { it.second == lineas }?.first ?: nuevaSolicitud()
                 intento = id to lineas
-                vm.accion(scope, { ocupado = it }) { val r = vm.api.registrarLlegada(lineas, ordenResumen?.id, id); intento = null; alTerminar(r) }
+                vm.accionNota(scope, { ocupado = it }) { n -> val r = vm.api.registrarLlegada(lineas, ordenResumen?.id, id, notas = n); intento = null; alTerminar(r) }
             }) { Text("Registrar") } },
             dismissButton = { TextButton({ confirmando = false }) { Text("Revisar") } })
     }

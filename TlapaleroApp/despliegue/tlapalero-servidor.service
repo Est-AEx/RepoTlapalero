@@ -11,6 +11,8 @@ Type=simple
 User=tlapalero
 Group=tlapalero
 EnvironmentFile=/etc/tlapalero/servidor.env
+# la última elección hecha con tlapos-iniciar (modo, dirección, red privada) pisa a servidor.env; si no existe, no pasa nada
+EnvironmentFile=-/etc/tlapalero/arranque.env
 Environment=PYTHONPATH=/opt/tlapalero/app
 WorkingDirectory=/opt/tlapalero/app
 ExecStart=/opt/tlapalero/venv/bin/python -m tlapalero.servidor

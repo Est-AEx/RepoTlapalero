@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Iterable
 
-from ..core.inventario import Alerta, ErrorInventario
+from ..core.inventario import Alerta, ErrorInventario, ErrorNotaRequerida
 from ..core.ventas import FORMAS_PAGO, ErrorVenta
 
 
@@ -49,7 +49,36 @@ class MenuNegocio:
             ("Recordatorios para proveedores (material que faltó)", self.recordatorios),
             ("Exportar la lista de pedidos a CSV", self.exportar_pedidos),
             ("Historial de movimientos de un producto", self.historial),
+            ("Editar la nota de un producto", self.editar_nota),
+            ("Sugerencias de stock (mínimo y gran venta según tus ventas)", self.sugerencias),
         ])
+
+    # ------------------------------------------------------- nota de producto
+    def pedir_notas(self, error: ErrorNotaRequerida) -> dict[str, str]:
+        """Pide, una por una, la nota de producto de cada código que la necesita (obligatoria, se pide una sola vez)."""
+        self.io.decir("\n  NOTA DE PRODUCTO: entra al inventario un producto nuevo o agotado. Anota algo importante\n"
+                      "  (p. ej. «pedido por Juan, guardado en la caja A del mueble B»).")
+        return {c: self.io.preguntar(f"  Nota para {self.inv.descripcion(c)} ({c})", obligatorio=True)
+                for c in error.codigos}
+
+    def con_nota(self, llamar):
+        """Ejecuta ``llamar(notas)`` (``notas`` = {código: nota}); si falta alguna nota, la pide y repite."""
+        try:
+            return llamar({})
+        except ErrorNotaRequerida as e:
+            return llamar(self.pedir_notas(e))
+
+    def editar_nota(self) -> None:
+        self._seguro(self._editar_nota)
+
+    def _editar_nota(self) -> None:
+        codigo = self._codigo()
+        if not self.inv.controlado(codigo):
+            raise ErrorInventario(f"{codigo} no está en el inventario; dalo de alta primero")
+        self.io.decir(f"  {self.inv.descripcion(codigo)}\n  Nota actual: {self.inv.nota_de(codigo) or '(sin nota)'}")
+        self.inv.fijar_nota(codigo, self.io.preguntar("Nota nueva (Enter = dejarla vacía)"))
+        self.io.decir("  ✓ Guardada.")
+        self.io.pausa()
 
     def _codigo(self, texto: str = "Código (4 caracteres)") -> str:
         return self.io.preguntar(texto, obligatorio=True).upper()
@@ -63,10 +92,53 @@ class MenuNegocio:
             return self.io.pausa()
         marca = {"agotado": "AGOTADO", "bajo": "por agotarse", "ok": ""}
         self.m._tabla([[f["codigo"], f["descripcion"][:34], f["existencia"],
-                        f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", marca[f["nivel"]]] for f in filas],
-                      ["Código", "Producto", "Exist.", "Mín.", "Estado"])
+                        f"{f['minimo']}{'*' if f['minimo_propio'] else ''}", marca[f["nivel"]], f["nota"][:40]] for f in filas],
+                      ["Código", "Producto", "Exist.", "Mín.", "Estado", "Nota"])
         self.io.decir(f"\n  * = mínimo propio del producto; los demás usan el global ({self.inv.minimo_global}).")
         self.io.pausa()
+
+    def sugerencias(self) -> None:
+        self._seguro(self._sugerencias)
+
+    def _sugerencias(self) -> None:
+        rep = self.m.app.reposicion
+        ESTADO = {"subir": "subir mín.", "bajar": "bajar mín.", "igual": "igual", "sin_datos": "sin datos"}
+        while True:
+            filas = rep.sugerencias(solo_cambios=True)
+            self.io.titulo("SUGERENCIAS DE STOCK")
+            a = rep.ajustes()
+            self.io.decir(f"  Nivel de servicio {int(a['servicio'] * 100)} % · tope de dinero "
+                          f"{'sin tope' if not a['tope_dinero'] else '$' + format(a['tope_dinero'], ',.0f')} · entrega por omisión {a['entrega_dias']} días")
+            if filas:
+                self.m._tabla([[f["codigo"], f["descripcion"][:30], f["existencia"], f["minimo_actual"], f["minimo_sugerido"],
+                                f["gran_venta"], f"{f['demanda_semanal']:.1f}", f["confianza"], ESTADO[f["estado"]]] for f in filas],
+                              ["Código", "Producto", "Exist.", "Mín.", "Sugerido", "Gran venta", "Venta/sem", "Confianza", "Qué hacer"])
+            else:
+                self.io.decir("\n  Nada que cambiar por ahora (o todavía no hay ventas suficientes).")
+            self.io.decir("\n  1. Aceptar todas las de confianza media o alta\n  2. Aceptar una (por código)\n  3. Ver por qué (una)\n"
+                          "  4. Aceptar TODAS\n  5. Ajustes (servicio, tope, entrega)\n  0. Volver")
+            op = self.io.preguntar("Elige", "0")
+            if op == "0":
+                return
+            if op == "1":
+                hechos = rep.aceptar(solo_confianza="media")
+                self.io.decir(f"  ✓ {len(hechos)} producto(s) actualizados.")
+            elif op == "2":
+                hechos = rep.aceptar([self._codigo()])
+                self.io.decir("  ✓ Actualizado." if hechos else "  Ese producto no tiene cambios que aceptar.")
+            elif op == "3":
+                r = rep.sugerencia(self._codigo())
+                self.io.decir("  " + (r["razon"] if r else "Ese producto no está en el inventario."))
+            elif op == "4":
+                if self.io.confirmar(f"¿Cambiar el mínimo y la gran venta de {len(filas)} producto(s)?", False):
+                    self.io.decir(f"  ✓ {len(rep.aceptar())} producto(s) actualizados.")
+            elif op == "5":
+                serv = self.io.preguntar("Nivel de servicio (0.80, 0.90, 0.95 o 0.98)", str(a["servicio"]))
+                tope = self.io.preguntar("Tope de dinero por producto en pesos (0 = sin tope)", str(int(a["tope_dinero"])))
+                ent = self.io.preguntar("Días de entrega por omisión", str(a["entrega_dias"]))
+                rep.fijar_ajustes(float(serv), float(tope), int(ent))
+                self.io.decir("  ✓ Ajustes guardados.")
+            self.io.pausa()
 
     def alta(self) -> None:
         self._seguro(self._alta)
@@ -78,7 +150,7 @@ class MenuNegocio:
         existencia = int(self.io.numero("Existencia contada", actual if actual is not None else 0, 0, entero=True))
         txt = self.io.preguntar("Mínimo propio (Enter = usar el global)")
         minimo = int(txt) if txt else None
-        a = self.inv.registrar(codigo, existencia, minimo)
+        a = self.con_nota(lambda n: self.inv.registrar(codigo, existencia, minimo, nota=n.get(codigo, "")))
         self.io.decir("  ✓ Guardado.")
         self.mostrar_alertas([a] if a else [])
         self.io.pausa()
@@ -93,7 +165,7 @@ class MenuNegocio:
         self.io.decir(f"  {self.inv.descripcion(codigo)}  (existencia: {self.inv.existencia(codigo)})")
         delta = int(self.io.numero("Piezas (positivo = entrada, negativo = salida)", entero=True))
         motivo = self.io.preguntar("Motivo", "ajuste")
-        a = self.inv.ajustar(codigo, delta, motivo)
+        a = self.con_nota(lambda n: self.inv.ajustar(codigo, delta, motivo, nota=n.get(codigo, "")))
         self.io.decir(f"  ✓ Existencia ahora: {self.inv.existencia(codigo)}")
         self.mostrar_alertas([a] if a else [])
         self.io.pausa()
@@ -159,7 +231,7 @@ class MenuNegocio:
     def _recibir(self) -> None:
         codigo = self._codigo()
         txt = self.io.preguntar("Piezas recibidas (Enter = la cantidad del pedido)")
-        a = self.inv.recibir(codigo, int(txt) if txt else None)
+        a = self.con_nota(lambda n: self.inv.recibir(codigo, int(txt) if txt else None, nota=n.get(codigo, "")))
         self.io.decir(f"  ✓ Existencia ahora: {self.inv.existencia(codigo)}")
         self.mostrar_alertas([a] if a else [], "AÚN POR DEBAJO DEL MÍNIMO")
         self.io.pausa()
@@ -236,7 +308,7 @@ class MenuNegocio:
             lineas.append((t.strip(), cant))
         if not lineas:
             return self.io.decir("  (nada que registrar)")
-        r = rec.registrar_llegada(lineas, oid)
+        r = self.con_nota(lambda n: rec.registrar_llegada(lineas, oid, notas_producto=n))
         self.io.decir(f"\n  ✓ Recepción #{r['recepcion_id']} guardada")
         self.m._tabla([[x["codigo"], x["descripcion"][:28], x["cantidad"], x["despues"],
                         "" if x["pedida"] is None else f"{x['pedida']}/{x['recibida']}",

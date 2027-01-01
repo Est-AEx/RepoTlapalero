@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
@@ -28,6 +29,12 @@ import java.util.concurrent.TimeUnit
 
 /** El servidor respondió con un error de negocio (400, 403, 404…). ``detalle`` ya viene en español para mostrarlo tal cual. */
 class ApiError(val status: Int, val detalle: String) : Exception(detalle)
+
+/** Falta la nota de producto de uno o más productos que entran al inventario nuevos o agotados (el servidor respondió 409). */
+class NotaRequerida(val productos: List<ProductoNota>, detalle: String) : Exception(detalle)
+
+@kotlinx.serialization.Serializable
+data class ProductoNota(val codigo: String, val descripcion: String = "")
 
 /** No se pudo hablar con el servidor (red caída, VPN apagada, servidor apagado). */
 class SinConexion(causa: Throwable? = null) : Exception("Sin conexión con el servidor", causa)
@@ -52,9 +59,18 @@ class Api(
         params.forEach { (k, v) -> if (v != null && v.toString().isNotEmpty()) addQueryParameter(k, v.toString()) }
     }.build()
 
+    private fun notaRequeridaDe(cuerpo: String): NotaRequerida? = try {
+        val d = JsonTlap.parseToJsonElement(cuerpo).jsonObject["detail"] as? JsonObject
+        if (d?.get("codigo")?.jsonPrimitive?.contentOrNull == "nota_requerida")
+            NotaRequerida(JsonTlap.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(ProductoNota.serializer()), d["productos"]!!),
+                d["detalle"]?.jsonPrimitive?.contentOrNull ?: "Falta la nota de producto")
+        else null
+    } catch (e: Exception) { null }
+
     private fun mensajeDe(cuerpo: String, status: Int): String = try {
         val d = JsonTlap.parseToJsonElement(cuerpo).jsonObject["detail"]
         when (d) {
+            is JsonObject -> d["detalle"]?.jsonPrimitive?.contentOrNull ?: "Error $status"
             is JsonPrimitive -> d.contentOrNull ?: "Error $status"
             is JsonArray -> d.joinToString("; ") { (it as? JsonObject)?.get("msg")?.let { m -> (m as? JsonPrimitive)?.contentOrNull } ?: it.toString() }
             else -> "Error $status"
@@ -74,6 +90,7 @@ class Api(
             if (r.isSuccessful) return@withContext r
             val texto = r.use { it.body?.string().orEmpty() }
             if (r.code == 401 && token != null && !ruta.startsWith("/sesion")) { alVencer(); throw SesionVencida() }
+            if (r.code == 409) notaRequeridaDe(texto)?.let { throw it }
             throw ApiError(r.code, mensajeDe(texto, r.code))
         }
 
@@ -162,14 +179,22 @@ class Api(
     suspend fun inventario(prefijo: String = "", soloAlertas: Boolean = false): List<FilaInventario> =
         get("/inventario", mapOf("prefijo" to prefijo, "solo_alertas" to soloAlertas.takeIf { it }))
     suspend fun alertas(): List<Alerta> = get("/inventario/alertas")
+    suspend fun sugerenciasStock(soloCambios: Boolean = true): RespuestaSugerencias = get("/inventario/sugerencias", mapOf("solo_cambios" to soloCambios.takeIf { it }))
+    /** ``codigos`` nulo = todas las que cambian; ``soloConfianza`` = "media" o "alta" para ignorar las de poca confianza. */
+    suspend fun aceptarSugerencias(codigos: List<String>?, soloConfianza: String? = null): SugerenciasAceptadas =
+        send("POST", "/inventario/sugerencias/aceptar", buildJsonObject {
+            codigos?.let { c -> putJsonArray("codigos") { c.forEach { add(JsonPrimitive(it)) } } }
+            soloConfianza?.let { put("solo_confianza", it) }
+        })
     suspend fun listaPedidos(estado: String? = null): List<FilaPedido> = get("/inventario/pedidos", mapOf("estado" to estado))
     suspend fun movimientos(codigo: String): List<Movimiento> = get("/inventario/$codigo/movimientos")
-    suspend fun controlar(codigo: String, existencia: Int?, minimo: Int?, fijarMinimo: Boolean): ResultadoAjuste =
+    suspend fun controlar(codigo: String, existencia: Int?, minimo: Int?, fijarMinimo: Boolean, nota: String = ""): ResultadoAjuste =
         send("PUT", "/inventario/$codigo", buildJsonObject {
-            existencia?.let { put("existencia", it) }; minimo?.let { put("minimo", it) }; put("fijar_minimo", fijarMinimo)
+            existencia?.let { put("existencia", it) }; minimo?.let { put("minimo", it) }; put("fijar_minimo", fijarMinimo); put("nota", nota)
         })
-    suspend fun ajustar(codigo: String, delta: Int, motivo: String, solicitud: String = nuevaSolicitud(), permitirNegativo: Boolean = false): ResultadoAjuste =
-        send("POST", "/inventario/$codigo/ajuste", obj("delta" to delta, "motivo" to motivo, "solicitud_id" to solicitud, "permitir_negativo" to permitirNegativo))
+    suspend fun ajustar(codigo: String, delta: Int, motivo: String, solicitud: String = nuevaSolicitud(), permitirNegativo: Boolean = false, nota: String = ""): ResultadoAjuste =
+        send("POST", "/inventario/$codigo/ajuste", obj("delta" to delta, "motivo" to motivo, "solicitud_id" to solicitud, "permitir_negativo" to permitirNegativo, "nota" to nota))
+    suspend fun fijarNota(codigo: String, nota: String): JsonObject = send("PUT", "/inventario/$codigo/nota", obj("nota" to nota))
     suspend fun dejarDeControlar(codigo: String): Ok = send("DELETE", "/inventario/$codigo")
     suspend fun minimoGlobal(valor: Int): JsonObject = send("PUT", "/inventario/minimo-global", obj("valor" to valor))
     suspend fun recibirPedido(codigo: String, cantidad: Int?): ResultadoAjuste = send("POST", "/inventario/$codigo/recibir", buildJsonObject { cantidad?.let { put("cantidad", it) } })
@@ -177,8 +202,8 @@ class Api(
     suspend fun cantidadPedido(codigo: String, cantidad: Int): Ok = send("PUT", "/inventario/pedidos/$codigo/cantidad", obj("cantidad" to cantidad))
     suspend fun quitarPedido(codigo: String): Ok = send("DELETE", "/inventario/pedidos/$codigo")
     /** +1 por lectura. ``solicitud`` debe ser NUEVA por cada lectura y la MISMA solo al reintentar la misma lectura. */
-    suspend fun escanear(codigo: String, solicitud: String = nuevaSolicitud(), cantidad: Int = 1): Escaneo =
-        send("POST", "/inventario/escanear", obj("codigo" to codigo, "solicitud_id" to solicitud, "cantidad" to cantidad))
+    suspend fun escanear(codigo: String, solicitud: String = nuevaSolicitud(), cantidad: Int = 1, nota: String = ""): Escaneo =
+        send("POST", "/inventario/escanear", obj("codigo" to codigo, "solicitud_id" to solicitud, "cantidad" to cantidad, "nota" to nota))
 
     // =============================================================== pedidos a proveedores
     suspend fun proveedores(): List<ProveedorBreve> = get("/proveedores")
@@ -192,9 +217,10 @@ class Api(
         })
     suspend fun cerrarPedido(id: Int, motivo: String = ""): Orden = send("POST", "/pedidos/$id/cerrar", obj("motivo" to motivo))
     suspend fun cancelarPedido(id: Int, motivo: String = ""): Orden = send("POST", "/pedidos/$id/cancelar", obj("motivo" to motivo))
-    suspend fun registrarLlegada(lineas: List<Pair<String, Int>>, ordenId: Int?, solicitud: String, nota: String = ""): ResultadoRecepcion =
+    suspend fun registrarLlegada(lineas: List<Pair<String, Int>>, ordenId: Int?, solicitud: String, nota: String = "", notas: Map<String, String> = emptyMap()): ResultadoRecepcion =
         send("POST", "/recepciones", buildJsonObject {
             put("solicitud_id", solicitud); put("nota", nota); ordenId?.let { put("orden_id", it) }
+            put("notas", JsonObject(notas.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
             put("lineas", JsonArray(lineas.map { obj("codigo" to it.first, "cantidad" to it.second) }))
         })
 

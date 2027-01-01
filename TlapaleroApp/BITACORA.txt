@@ -1137,3 +1137,128 @@ AVISOS
     cuando ya no la necesites.
   - Con el servidor encendido, reinícialo después para cerrar las sesiones abiertas.
   - Tras crear el root nuevo: guardar la contraseña en un gestor o impresa bajo llave.
+
+
+--------------------------------------------------------------------------------
+ENTRADA 013 · 2026-12-31 · Notas de producto, icono, terminales SSH y servidor robusto
+--------------------------------------------------------------------------------
+PEDIDO
+  (1) Columna «nota de producto» en el inventario, obligatoria una sola vez cuando entra
+  un producto nuevo o agotado, tanto en la consola como en la app móvil. (2) Usar el icono
+  del libro con carrito y moneda en escritorio, instalador y celular. (3) Terminales por SSH
+  (local primero, camino preparado para VPN, modo elegible en cada arranque). (4) Servidor
+  y conexiones robustos: se apaga y se enciende casi a diario; preguntar al iniciar si se
+  arranca igual que la última vez o se elige el modo.
+HECHO
+  Notas de producto
+  - inventario.nota (esquema 7). Se exige al meter piezas de un producto que no existía o
+    tenía existencia ≤ 0 (alta, ajuste, escaneo, recepción de pedido, ingreso de llegada).
+    Una sola vez: si ya tiene existencia o ya tiene nota no se vuelve a pedir; el menú
+    «Editar la nota de un producto» (consola), «Editar nota…» (escritorio) y la tarjeta
+    «Nota de producto» (celular) la cambian cuando se quiera. Máx. 300 caracteres.
+  - Quedan exentas las devoluciones por cancelación de venta y la importación de paquetes.
+  - API: sin nota → HTTP 409 {codigo:"nota_requerida", productos:[…]} ANTES de tocar nada;
+    se reintenta con la misma solicitud_id y la nota. PUT /inventario/{c}/nota. La app abre
+    un diálogo por producto y repite la operación sola.
+  Icono
+  - empaquetado/icono/icono.ico (multitamaño), tlapalero/recursos/icono.ico (ventanas Qt),
+    icon= en PyInstaller, SetupIconFile/UninstallDisplayIcon en Inno Setup, mipmaps y
+    adaptive-icon en el APK (android:icon y roundIcon), en WebP sin pérdida. Nota: el repo manda
+    *.png a Git LFS y un parche no puede llevar objetos LFS, por eso los iconos son .ico/.webp.
+  Servidor robusto
+  - Memoria de arranque: <datos>/estado-servidor.json (modo, dirección, puerto, VPN, hora,
+    cierre limpio sí/no, número de arranques), escrito de forma atómica.
+  - «sudo tlapos-iniciar»: muestra cómo corrió la última vez y pregunta IGUAL / ELEGIR /
+    CANCELAR; escribe /etc/tlapalero/arranque.env (pisa a servidor.env) y reinicia el
+    servicio. --igual lo hace sin preguntar; --arranque preguntar|automatico decide si el
+    servicio arranca solo al encender (por omisión «preguntar», y entonces NO se reinicia
+    sola tras actualizaciones para no dejar el servidor apagado). Al entrar el admin por
+    teclado o SSH, si el servidor está apagado lo avisa y ofrece iniciarlo.
+  - Revisión al encender: detecta apagón (cierre no limpio), PRAGMA integrity_check,
+    cadena de auditoría, checkpoint del WAL, espacio en disco, reloj atrasado y respaldo
+    de seguridad si hubo apagón o el último tiene > 20 h. Base dañada o disco lleno →
+    el servidor no abre (código 2, sin reintentos infinitos).
+  - Sesiones persistentes (esquema 8, tabla sesiones_servidor, solo hash del token): un
+    reinicio o apagón ya no obliga a volver a entrar; se revocan si se desactiva al usuario.
+  - Android: reconexión con pausas crecientes (3→20 s) que vuelven a 3 s al reconectar.
+  Terminales SSH
+  - Usuario «terminal» (sin contraseña; solo llave) con sshd Match User + ForceCommand
+    sudo -u tlapalero tlapos-consola; sin reenvíos, sin agente, sin X11. sudoers limitado a
+    ese único comando. tlapos-agregar-terminal / tlapos-terminales administran las llaves.
+  - Límite por origen (tlapalero/cli/terminal.py): red del local = consola completa; VPN en
+    modo red-privada = solo consultar, cotizar e inventario (mismo límite que el celular);
+    VPN en modo local o cualquier otra red = rechazada. Los comandos de emergencia solo
+    corren desde la propia computadora.
+  - Windows: Instalar-TlapOS-Terminal-1.1.0.exe (NSIS, sin administrador): crea la llave
+    ed25519, la muestra/copia, accesos directos con el icono, reconexión automática.
+PROBADO
+  Pruebas nuevas: test_notas_producto (13), test_robustez_servidor (11), terminales/origen
+  y menú remoto (3), paquetes e icono (4), ApiTest de nota_requerida. Scripts tlapos-agregar-
+  terminal/terminales probados con llaves reales en carpeta temporal; sudoers validado con
+  visudo -cf; instalador del servidor ensayado con --simular; el .exe de Windows compilado
+  con makensis.
+NO PROBADO (importante)
+  Nada de esto se ejecutó en el hardware real: ni sshd/sudo reales en Ubuntu, ni el .exe en
+  Windows (ni PowerShell, ni el cliente OpenSSH), ni el APK en teléfono, ni la VPN.
+AVISOS
+  - Tailscale: verificar que su licencia gratuita permita el uso comercial; alternativa
+    WireGuard con un VPS propio.
+  - StrictHostKeyChecking=accept-new: la primera conexión confía en la huella del servidor;
+    si se reinstala el servidor, borrar su línea de ~/.ssh/known_hosts.
+  - La contraseña root provisional debe cambiarse; el servidor se niega a abrirse a la red
+    mientras exista.
+  - El escritorio y la consola locales siguen usando datos locales (fase F3' pendiente);
+    las terminales SSH sí trabajan sobre los datos del servidor.
+
+ENTRADA 014 · 2026-12-31 · Web app para iPhone (y navegadores)
+QUÉ SE HIZO
+  - El servidor sirve una web app en /app (tlapalero/servidor/web_estatica.py + carpeta web_app/:
+    index.html, app.js, estilos.css, manifest.webmanifest). HTML/JS/CSS sin dependencias ni
+    compilación; usa la misma API y las mismas reglas que la app Android (token Bearer, origen
+    local/VPN, puede_vender, nota_requerida 409 con reintento, solicitud_id en ajustes y ventas).
+  - Pantallas: entrar / cambiar contraseña provisional, buscar + cotizar + registrar venta,
+    inventario (filtro, solo alertas, entrada, salida, conteo, nota), cuenta (cambiar clave,
+    salir). Metaetiquetas apple-mobile-web-app-* y manifest para «Agregar a pantalla de inicio».
+  - Los iconos PNG (180 y 192) viajan como texto base64 en iconos_web.py porque los .png del
+    repositorio van a Git LFS y un parche no puede llevarlos (hay prueba que lo vigila).
+  - Las rutas /app son solo GET y no exponen datos: todo dato exige sesión en la API.
+PROBADO
+  tests/test_web_app.py (6): archivos servidos, PNG reales, no salir de la carpeta, sintaxis JS,
+  rutas usadas existen, flujo de sesión. Además, prueba de extremo a extremo en Chromium con
+  emulación de iPhone 13 contra un servidor uvicorn real: entrar, buscar, cotizar, vender (folio
+  y descuento de efectivo), recargar conservando la sesión, entrada de inventario con la nota
+  obligatoria pedida y reintentada, cerrar sesión; sin errores de JavaScript.
+NO PROBADO (importante)
+  No se probó en un iPhone ni en Safari real (solo Chromium emulando); tampoco desde la VPN real.
+LÍMITES CONOCIDOS
+  - Sin HTTPS no hay getUserMedia: no se puede escanear con la cámara (sí con lector Bluetooth
+    o tecleando). Habría que servir HTTPS (certificado propio o dominio) para lograrlo.
+  - Sin service worker: no abre sin conexión. Sin avisos en vivo (WebSocket) ni pedidos.
+
+ENTRADA 015 · 2026-12-31 · Sugerencias de stock (mínimo y «gran venta» con las ventas reales)
+QUÉ SE HIZO
+  - tlapalero/core/reposicion.py (ServicioReposicion, app.reposicion): demanda semanal con
+    vida media de 13 semanas, semanas con faltante descartadas, tiempo de entrega real
+    (pedidos recibidos), mínimo = demanda*entrega + z*sigma*sqrt(entrega/7), gran venta =
+    mínimo + percentil 95 de una venta (y no menos que el P95 semanal), tope por dinero opcional,
+    confianza baja/media/alta y una frase de razón. Sin datos suficientes (<4 ventas o <4
+    semanas) no sugiere. No hay modelo guardado: se recalcula con todo el historial al pedirlo.
+  - inventario.gran_venta (esquema 9) e inventario.fijar_plan (auditado como inventario.plan):
+    el pedido sugerido llega hasta la gran venta aprobada; no pisa pedidos editados a mano.
+  - API: GET /inventario/sugerencias, POST /inventario/sugerencias/aceptar, PUT
+    /inventario/sugerencias/ajustes (permitidas también por la VPN, como el resto del inventario).
+  - Consola (menú inventario), escritorio (pestaña «Sugerencias de stock»), web app (pestaña
+    Stock) y Android 0.3.0 (pestaña en Inventario).
+  - Un solo pedido recibido no basta para fiarse del tiempo de entrega (mínimo 2 por producto
+    o 3 en general); si no, 7 días.
+PROBADO
+  tests/test_reposicion.py (18): pocos datos, venta constante, más venta = más mínimo, entrega
+  real, semanas agotado ignoradas, tope de dinero, recálculo con ventas nuevas, aceptar +
+  auditoría + pedidos, confianza, API (incluida VPN), consola y pantalla (offscreen).
+  Web: prueba en Chromium con iPhone emulado contra servidor real. Android: pruebas de
+  contrato y API, APK 0.3.0 compilado. Suite completa en clon limpio.
+NO PROBADO (importante)
+  Nunca se calibró con ventas reales de la tienda: los umbrales (vida media 13 semanas, 90 %,
+  mínimos de datos) son valores razonables, no ajustados. Revisa las primeras sugerencias a ojo
+  antes de aceptar en bloque. La pantalla de Android no se vio en un teléfono. No hay
+  estacionalidad (requiere más de un año de historial).

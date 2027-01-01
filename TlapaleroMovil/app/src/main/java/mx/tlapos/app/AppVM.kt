@@ -31,6 +31,9 @@ data class LineaCarrito(val codigo: String, val nombre: String, val precio: Doub
 
 enum class Conexion { SIN, SINCRONIZANDO, EN_LINEA }
 
+/** Hay que pedir la nota de producto de estos artículos y luego repetir la operación con ``reintentar(notas)``. */
+class PedirNotas(val productos: List<ProductoNota>, val reintentar: suspend (Map<String, String>) -> Unit)
+
 /** Estado global: servidor, sesión, tema y el canal de eventos en tiempo real. No guarda datos del negocio (eso vive en el servidor). */
 class AppVM(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
@@ -44,6 +47,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     /** Sube cada vez que el servidor avisa de un cambio (ventas, inventario, precios…): las pantallas se recargan solas. */
     var tick by mutableIntStateOf(0); private set
     var inventarioTab by mutableIntStateOf(0)
+    /** Diálogo de «nota de producto» pendiente (producto nuevo o agotado que entra al inventario). */
+    var notasPendientes by mutableStateOf<PedirNotas?>(null)
     /** Carrito compartido por Catálogo, Cotizar y Vender: se puede armar en un lado y terminar en otro. */
     val carrito = androidx.compose.runtime.mutableStateListOf<LineaCarrito>()
     fun agregarAlCarrito(codigo: String, nombre: String, precio: Double, existencia: Int?, n: Int = 1) {
@@ -115,15 +120,21 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         detenerEventos()
         enlace = viewModelScope.launch {
             try { ultimoId = api.yo().ultimoCambio.toInt() } catch (_: Exception) {}
+            var espera = 3000L
             while (true) {
                 conexion = Conexion.SINCRONIZANDO
-                conectarWs()
-                delay(3000)
+                val enLinea = conectarWs()
+                // El servidor puede estar apagado (se enciende a diario): se reintenta con pausas cada vez más largas, sin gastar batería,
+                // y en cuanto se conecta de nuevo vuelve a reintentar rápido. Las sesiones sobreviven al reinicio del servidor.
+                espera = if (enLinea) 3000L else (espera + 3000L).coerceAtMost(20000L)
+                delay(espera)
             }
         }
     }
 
-    private suspend fun conectarWs() {
+    /** Devuelve true si llegó a estar en línea antes de cerrarse. */
+    private suspend fun conectarWs(): Boolean {
+        var estuvoEnLinea = false
         val cerrado = kotlinx.coroutines.CompletableDeferred<Unit>()
         val url = api.base.replaceFirst("http", "ws") + "/eventos"
         val socket = httpWs.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -133,8 +144,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val o = try { JsonTlap.parseToJsonElement(text) as JsonObject } catch (_: Exception) { return }
                 when (o["tipo"]?.jsonPrimitive?.content) {
-                    "cambios" -> { o["hasta"]?.let { ultimoId = it.jsonPrimitive.int }; viewModelScope.launch { conexion = Conexion.EN_LINEA; tick++ } }
-                    "latido" -> viewModelScope.launch { conexion = Conexion.EN_LINEA }
+                    "cambios" -> { estuvoEnLinea = true; o["hasta"]?.let { ultimoId = it.jsonPrimitive.int }; viewModelScope.launch { conexion = Conexion.EN_LINEA; tick++ } }
+                    "latido" -> { estuvoEnLinea = true; viewModelScope.launch { conexion = Conexion.EN_LINEA } }
                     "sesion_vencida", "error" -> viewModelScope.launch { cerrarLocal("Tu sesión venció: inicia sesión de nuevo") }
                 }
             }
@@ -144,6 +155,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         ws = socket
         try { cerrado.await() } finally { socket.cancel() }
         conexion = Conexion.SIN
+        return estuvoEnLinea
     }
 
     private fun detenerEventos() { enlace?.cancel(); enlace = null; ws?.cancel(); ws = null; conexion = Conexion.SIN }

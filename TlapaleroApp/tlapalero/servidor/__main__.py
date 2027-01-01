@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 
 from ..app import Aplicacion
-from .web import MODOS, RED_PRIVADA_POR_OMISION, comprobar_arranque, crear_app, redes_privadas
+from ..paths import resolver_rutas
+from . import estado as _estado
+from .web import VERSION, MODOS, RED_PRIVADA_POR_OMISION, comprobar_arranque, crear_app, redes_privadas
 
 
 def main(argv=None) -> int:
@@ -23,7 +25,17 @@ def main(argv=None) -> int:
                          "solo se puede cotizar y mover inventario (sin ventas)")
     ap.add_argument("--red-privada", default=os.environ.get("TLAPALERO_RED_PRIVADA", RED_PRIVADA_POR_OMISION),
                     help="red(es) de la VPN separadas por coma (Tailscale: 100.64.0.0/10; WireGuard: la tuya, p. ej. 10.8.0.0/24)")
+    ap.add_argument("--como-la-ultima-vez", action="store_true",
+                    help="usa el modo, la dirección y el puerto con los que arrancó la vez anterior (estado-servidor.json)")
+    ap.add_argument("--sin-revision", action="store_true", help="no revisa la base ni hace respaldo al encender (no recomendado)")
     args = ap.parse_args(argv)
+    if args.como_la_ultima_vez:
+        ult = _estado.leer(resolver_rutas(args.datos).datos)
+        if not ult:
+            print("✗ No hay un arranque anterior registrado: elige el modo con --modo.", file=sys.stderr)
+            return 2
+        args.modo, args.escuchar = ult.get("modo", args.modo), ult.get("escuchar", args.escuchar)
+        args.puerto, args.red_privada = int(ult.get("puerto", args.puerto)), ult.get("red_privada", args.red_privada)
     try:
         redes_privadas(args.red_privada)
     except ValueError as e:
@@ -37,6 +49,17 @@ def main(argv=None) -> int:
             print(f"  • {p}", file=sys.stderr)
         app.cerrar()
         return 2
+    previo = _estado.registrar_inicio(app.rutas.datos, modo=args.modo, escuchar=args.escuchar, puerto=args.puerto,
+                                      red_privada=args.red_privada, version=VERSION)
+    if not args.sin_revision:
+        graves = False
+        for nivel, msg in _estado.revision_de_arranque(app, previo, Path(args.respaldos) if args.respaldos else None):
+            print({"ok": "  ✓", "aviso": "  ⚠", "error": "  ✗"}[nivel], msg, flush=True)
+            graves = graves or nivel == "error"
+        if graves:
+            print("✗ El servidor NO arranca hasta resolver lo anterior.", file=sys.stderr)
+            app.cerrar()
+            return 2
     import uvicorn
     api = crear_app(app, carpeta_respaldos=Path(args.respaldos) if args.respaldos else None, cerrar_al_apagar=True,
                     modo=args.modo, red_privada=args.red_privada)

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Lista las terminales autorizadas, o quita una:   sudo tlapos-terminales            |   sudo tlapos-terminales quitar NOMBRE
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Corre con sudo." >&2; exit 1; }
+A=/home/terminal/.ssh/authorized_keys
+[[ -f "$A" ]] || { echo "No hay terminales autorizadas."; exit 0; }
+if [[ "${1:-}" == "quitar" ]]; then
+  N="${2:?falta el nombre}"
+  awk -v n="$N" '$NF!=n' "$A" > "$A.tmp" && cat "$A.tmp" > "$A" && rm -f "$A.tmp"
+  echo "Quitada la terminal «$N» (si existía)."
+else
+  echo "Terminales autorizadas:"; awk '{print "  - " $NF "  (" $2 ")"}' "$A"
+fi

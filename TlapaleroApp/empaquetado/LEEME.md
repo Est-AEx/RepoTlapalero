@@ -1,5 +1,7 @@
 # Empaquetado: instaladores de TlapOS
 
+El icono de la aplicación está en `empaquetado/icono/` (.ico) y se usa en el escritorio, en los instaladores y en el APK.
+
 Aquí se arma **un instalador por cada pieza**. Nada de esto instala algo en la computadora donde lo construyes.
 
 | Pieza | Qué se entrega | Se construye en | Cómo |
@@ -18,7 +20,7 @@ Requisitos (una sola vez): Python 3.12+, [Inno Setup 6](https://jrsoftware.org/i
 
 ```powershell
 cd TlapaleroApp\empaquetado\windows
-.\construir.ps1                 # programa + instalador  ->  TlapaleroApp\dist\Instalar-TlapOS-1.0.0.exe
+.\construir.ps1                 # programa + instalador  ->  TlapaleroApp\dist\Instalar-TlapOS-1.1.0.exe
 .\construir.ps1 -ConPruebas     # corre las pruebas antes
 .\construir.ps1 -SinFotos       # instalador ligero (las fotos pesan ~250 MB)
 .\construir.ps1 -SinInstalador  # solo la carpeta dist\TlapOS
@@ -36,18 +38,26 @@ Importante: este instalador es el programa **local** (cada caja con sus propios 
 
 ```bash
 bash TlapaleroApp/empaquetado/servidor/construir_instalador_servidor.sh
-# -> TlapaleroApp/dist/instalar-tlapos-servidor-1.0.0.run  (+ .sha256)
+# -> TlapaleroApp/dist/instalar-tlapos-servidor-1.1.0.run  (+ .sha256)
 ```
 
 Cópialo al servidor (USB o `scp`) y, allá:
 
 ```bash
-sha256sum -c instalar-tlapos-servidor-1.0.0.run.sha256        # comprueba que no se dañó
-sudo bash instalar-tlapos-servidor-1.0.0.run --simular --modo local   # ensayo: muestra qué haría
-sudo bash instalar-tlapos-servidor-1.0.0.run --modo local             # instalación real (o --modo red-privada)
+sha256sum -c instalar-tlapos-servidor-1.1.0.run.sha256        # comprueba que no se dañó
+sudo bash instalar-tlapos-servidor-1.1.0.run --simular --modo local   # ensayo: muestra qué haría
+sudo bash instalar-tlapos-servidor-1.1.0.run --modo local             # instalación real (o --modo red-privada)
 ```
 
 Acepta las mismas opciones que `despliegue/instalar_servidor.sh` (`--modo`, `--red-privada`, `--lan`, `--puerto`…). Con `--extraer CARPETA` solo lo desempaqueta para que lo revises. Los pasos posteriores (root, contraseña, `servidor.env`) están en `despliegue/GUIA_SERVIDOR.md`. El servidor instalado **no** lleva `data/`: arranca con datos vacíos, y el catálogo se carga con un paquete de Intercambio.
+
+## 2b. Terminal de Windows (solo la terminal por SSH)
+
+```bash
+bash TlapaleroApp/empaquetado/windows-terminal/construir-terminal.sh     # necesita NSIS (sudo apt install nsis); compila desde Linux
+# -> TlapaleroApp/dist/Instalar-TlapOS-Terminal-1.1.0.exe
+```
+Instala sin administrador: scripts de PowerShell, accesos directos con el icono, y crea la llave SSH de la computadora. Instalación silenciosa: `Instalar-TlapOS-Terminal-1.1.0.exe /S /SERVIDOR=192.168.1.50`. Requiere el *Cliente OpenSSH* de Windows (viene con Windows 10/11). No está firmado (SmartScreen avisará).
 
 ## 3. App Android
 

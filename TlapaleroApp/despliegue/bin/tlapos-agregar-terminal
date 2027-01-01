@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Autoriza una computadora (Windows) a abrir la terminal de TlapOS por SSH.
+#   sudo tlapos-agregar-terminal 'ssh-ed25519 AAAA... comentario' [nombre-de-la-computadora]
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Corre con sudo." >&2; exit 1; }
+CLAVE="${1:-}"; NOMBRE="${2:-}"
+[[ -n "$CLAVE" ]] || { echo "Uso: sudo tlapos-agregar-terminal 'ssh-ed25519 AAAA...' [nombre]" >&2; exit 1; }
+TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+printf '%s\n' "$CLAVE" > "$TMP"
+ssh-keygen -l -f "$TMP" >/dev/null 2>&1 || { echo "✗ Eso no parece una llave pública SSH válida." >&2; exit 1; }
+set -- $CLAVE; TIPO="$1"; LLAVE="$2"
+case "$TIPO" in ssh-ed25519|ssh-rsa|ecdsa-sha2-*|sk-ssh-ed25519@openssh.com) ;; *) echo "✗ Tipo de llave no admitido: $TIPO" >&2; exit 1 ;; esac
+NOMBRE="$(printf '%s' "${NOMBRE:-sin-nombre}" | tr -c 'A-Za-z0-9._-' '_')"
+D=/home/terminal/.ssh; A="$D/authorized_keys"
+install -d -o terminal -g terminal -m 700 "$D"; touch "$A"; chown terminal:terminal "$A"; chmod 600 "$A"
+if grep -qF "$LLAVE" "$A"; then echo "Esa llave ya estaba autorizada."; exit 0; fi
+# restrict = sin reenvíos, sin agente, sin X11; pty = pero sí terminal. Además sshd fuerza la consola de TlapOS como único comando.
+printf 'restrict,pty %s %s %s\n' "$TIPO" "$LLAVE" "$NOMBRE" >> "$A"
+echo "✓ Autorizada la terminal «$NOMBRE». Ya puede abrir «TlapOS Terminal»."

@@ -92,3 +92,8 @@ def resolver_rutas(datos: str | os.PathLike | None = None) -> Rutas:
     else:
         base = datos_por_omision()
     return Rutas(base.expanduser().resolve())
+
+
+def recurso(nombre: str) -> Path:
+    """Ruta de un archivo de ``tlapalero/recursos`` (igual de programa normal que empaquetado con PyInstaller)."""
+    return Path(__file__).resolve().parent / "recursos" / nombre

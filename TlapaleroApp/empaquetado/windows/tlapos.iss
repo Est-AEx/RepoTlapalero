@@ -20,6 +20,8 @@ OutputBaseFilename=Instalar-TlapOS-{#Version}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\icono\icono.ico
+UninstallDisplayIcon={app}\TlapOS.exe
 UninstallDisplayName=TlapOS
 DisableProgramGroupPage=yes
 

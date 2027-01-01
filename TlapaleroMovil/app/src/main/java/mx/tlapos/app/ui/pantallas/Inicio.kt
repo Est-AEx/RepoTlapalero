@@ -18,6 +18,7 @@ const val TAB_ALERTAS = 1
 const val TAB_POR_PEDIR = 2
 const val TAB_PEDIDOS = 3
 const val TAB_INGRESO = 4
+const val TAB_SUGERENCIAS = 5
 
 @Composable
 fun PantallaInicio(vm: AppVM, ir: (Seccion) -> Unit) {

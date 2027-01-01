@@ -32,6 +32,14 @@ def _sembrar_precios_de_data(a):
     a.precios.reemplazar_todo(filas, origen="pruebas")
 
 
+@pytest.fixture(autouse=True)
+def _sin_notas_obligatorias(monkeypatch, request):
+    """Las pruebas viejas dan de alta productos sin nota; la regla se prueba en test_notas_producto.py."""
+    if "notas_obligatorias" not in request.keywords:
+        from tlapalero.core import inventario
+        monkeypatch.setattr(inventario, "EXIGIR_NOTAS_POR_OMISION", False)
+
+
 @pytest.fixture
 def app(datos):
     """Aplicación nueva en una carpeta temporal (importa la config y los precios del prototipo si existe)."""
@@ -50,3 +58,7 @@ def golden():
 
 tiene_prototipo = (PROTOTIPO / "precios.json").exists()
 sin_prototipo = pytest.mark.skipif(not tiene_prototipo, reason="paridad con el prototipo: BarCodeProyect ya no está en el repo")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "notas_obligatorias: deja activa la regla de la nota de producto")

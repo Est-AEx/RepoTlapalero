@@ -17,6 +17,16 @@ def _ajustar_plataforma() -> None:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
 
 
+def _poner_icono(qt) -> None:
+    """Icono de la aplicación (barra de tareas y ventanas). Si falta el archivo, simplemente no se pone."""
+    try:
+        from PySide6.QtGui import QIcon
+        from ..paths import recurso
+        qt.setWindowIcon(QIcon(str(recurso("icono.ico"))))
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tlapalero-gui", description="Catálogo de la tlapalería (interfaz gráfica)")
     ap.add_argument("--datos", help="Carpeta de datos (por defecto TlapaleroApp/data o $TLAPALERO_DATOS)")
@@ -32,6 +42,7 @@ def main(argv=None) -> int:
     _ajustar_plataforma()
     qt = QApplication(sys.argv[:1])
     qt.setStyle("Fusion")
+    _poner_icono(qt)
     from PySide6.QtWidgets import QDialog
     from .pages.usuarios import DialogoLogin
 

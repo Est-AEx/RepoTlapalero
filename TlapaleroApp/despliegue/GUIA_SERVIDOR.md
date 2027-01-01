@@ -138,8 +138,9 @@ sudo bash despliegue/instalar_servidor.sh           # instalar
 Qué hace (es repetible: sirve también para actualizar el código sin perder datos ni configuración):
 - Instala Python, SQLite, el cortafuegos (ufw), actualizaciones automáticas de seguridad y herramientas de disco.
 - Crea un usuario `tlapalero` **sin acceso para iniciar sesión** que ejecuta el servicio, y las carpetas `/var/lib/tlapalero` (datos) y `/var/backups/tlapalero` (respaldos).
-- Crea el servicio `tlapalero-servidor` (arranca solo con la PC y se reinicia si falla) y el temporizador `tlapalero-respaldo` (respaldo diario a las 2:30).
-- Reinicio automático a las 3:30 solo cuando una actualización de seguridad lo necesita; impide que la PC se suspenda.
+- Crea el servicio `tlapalero-servidor` (se reinicia si falla; por omisión **no** arranca solo al encender: lo inicias con `sudo tlapos-iniciar`, ver sección 6b) y el temporizador `tlapalero-respaldo` (respaldo diario a las 2:30).
+- Con `--arranque automatico`: reinicio a las 3:30 solo cuando una actualización de seguridad lo necesita (con `preguntar` no se reinicia sola). Impide que la PC se suspenda.
+- Crea el usuario `terminal` y la configuración de SSH para las terminales de Windows (sección 6c) y los comandos `tlapos-iniciar`, `tlapos-agregar-terminal`, `tlapos-terminales`.
 - Cortafuegos: todo cerrado, SSH solo desde redes privadas y el programa **solo por la red privada**. Si estás conectado por SSH desde fuera de una red privada, **no** lo activa para no dejarte fuera.
 
 ---------------------------------------------------------------------------------------------------
@@ -157,6 +158,74 @@ Qué hace (es repetible: sirve también para actualizar el código sin perder da
 4. Comprueba: `curl http://127.0.0.1:8765/salud` → `{"estado":"ok",...}` y `sudo journalctl -u tlapalero-servidor -n 30`.
 5. Desde **otra computadora de la red privada**: abre en el navegador `http://<dirección-100.x.x.x>:8765/salud`. Si responde, la red privada funciona.
 6. **Respaldo de prueba ya:** `sudo systemctl start tlapalero-respaldo && ls -l /var/backups/tlapalero`
+
+## 6b. Encender el servidor cada día: `tlapos-iniciar`
+
+El servidor está pensado para apagarse y encenderse a diario. Recuerda cómo corrió la última vez (`/var/lib/tlapalero/estado-servidor.json`).
+
+```bash
+sudo tlapos-iniciar
+```
+Muestra algo como «Última vez: modo LOCAL, escuchando en 192.168.1.50:8765, se cerró bien» y pregunta:
+1. **Arrancar IGUAL que la última vez** (Enter),
+2. **Elegir el modo de nuevo** (local o red privada; en red privada te pide el rango de la VPN),
+3. Cancelar.
+
+- `sudo tlapos-iniciar --igual` lo hace sin preguntar. `sudo tlapos-iniciar --arranque automatico` hace que al encender la PC arranque solo, igual que la última vez; `--arranque preguntar` (por omisión) lo deja esperando a que tú lo inicies.
+- Al entrar como administrador (teclado o SSH) con el servidor apagado, te lo avisa y te ofrece iniciarlo.
+- **Al encender se revisa todo antes de abrir**: si hubo apagón/apagado forzado, la integridad de la base y de la bitácora, el espacio en disco y la hora del reloj; y se hace un respaldo de seguridad si hubo apagón o el último es de hace más de 20 h. Si la base está dañada o el disco está lleno **no abre** (te dice por qué; restaura el último respaldo).
+- Las sesiones **sobreviven** a un apagado: los celulares y terminales no tienen que volver a iniciar sesión, y se reconectan solos en cuanto el servidor vuelve.
+- Apagar la PC: `sudo shutdown now` (cierra el servicio ordenadamente y lo anota como cierre limpio). Un corte de luz también es seguro (la base usa WAL con sincronización completa), pero la próxima vez verás el aviso de apagón.
+
+## 6c. Terminales de Windows por SSH
+
+Cada computadora de caja abre la **consola de TlapOS en el servidor** por SSH (solo la consola, nada más).
+
+1. Instala `Instalar-TlapOS-Terminal-1.1.0.exe` en la computadora de Windows (no pide administrador). Al terminar, pregunta la dirección del servidor y **muestra una llave**.
+2. En el servidor: `sudo tlapos-agregar-terminal 'ssh-ed25519 AAAA… ' CAJA1` (una sola vez por computadora). `sudo tlapos-terminales` lista; `sudo tlapos-terminales quitar CAJA1` revoca.
+3. En Windows abre **TlapOS Terminal** (menú Inicio o Escritorio). Si el servidor está apagado o se corta la red, reintenta solo.
+
+Reglas por origen (se deciden con la IP de quien llega y el modo elegido en `tlapos-iniciar`):
+- Desde la **red del local**: consola completa (cada persona entra con su usuario de TlapOS).
+- Desde la **VPN**, solo si el servidor está en modo `red-privada`: únicamente consultar, cotizar e inventario (igual que el celular).
+- Desde la VPN con el servidor en modo `local`, o desde cualquier otra red: se rechaza.
+
+## 6d. Web app para iPhone (y cualquier navegador)
+
+El mismo servidor ya trae una aplicación web: no hay que instalar nada en el iPhone ni tener cuenta de Apple.
+
+1. El iPhone debe estar en el **WiFi del local** (o en la VPN si el servidor está en modo `red-privada`).
+2. En **Safari** abre `http://192.168.1.4:8765/app` (cambia la IP por la del servidor).
+3. Botón compartir → **Agregar a pantalla de inicio**. Queda un icono «TlapOS» que abre a pantalla completa.
+4. Entra con tu usuario de TlapOS. La sesión se conserva aunque cierres la app (venció o se apagó el servidor: te pide entrar de nuevo).
+
+Qué hace: buscar productos por código, código de barras o nombre; armar la cotización y calcularla con la forma de pago; **registrar ventas** (solo desde el local); ver el inventario, dar entradas/salidas, contar y editar la nota del producto (pide la nota obligatoria cuando el producto es nuevo o estaba agotado); cambiar tu contraseña.
+
+Límites (por ser una página web servida sin HTTPS):
+- **No lee códigos de barras con la cámara**: Safari solo da acceso a la cámara en páginas HTTPS. Sirve un lector de código de barras Bluetooth, o escribir el código. La app Android sí usa la cámara.
+- No funciona sin conexión (no guarda datos en el teléfono).
+- No hay avisos en vivo ni pedidos/recepciones; para eso usa la app Android o la terminal.
+
+## 6e. Sugerencias de stock (mínimo y «gran venta» según tus ventas)
+
+El sistema calcula, con tus ventas reales, cuánto conviene tener de cada producto:
+- **Mínimo sugerido**: cuándo pedir (lo que se vende mientras tu proveedor entrega + un margen de seguridad).
+- **Gran venta**: cuánto tener por si cae un pedido grande (el mínimo + una venta grande típica, sin pasar de lo que decidas gastar en mercancía).
+
+Dónde verlo: escritorio → **Inventario → Sugerencias de stock**; consola → Inventario y pedidos → Sugerencias de stock; celular (Android) → Inventario → Sugerencias de stock; web app del iPhone → pestaña **Stock**.
+
+Cómo funciona (no es una red neuronal: con las pocas ventas de cada producto una red aprendería ruido; esto se explica con una frase):
+- Cuenta cuánto se vende por semana, dando más peso a lo reciente. **Las semanas en que el producto estuvo agotado no cuentan** (ahí no se vendió porque no había).
+- El tiempo de entrega sale de tus pedidos a proveedores ya recibidos (hacen falta al menos 2 del producto, o 3 en general); si no hay, usa 7 días (se cambia en Ajustes).
+- Nivel de servicio 90 % por omisión (0.80, 0.90, 0.95 o 0.98): a más servicio, más margen de seguridad.
+- **Con menos de 4 ventas o 4 semanas de historia no sugiere nada** y deja tu mínimo manual. La *confianza* (baja/media/alta) sube con más semanas y ventas.
+- **No hay nada que «reentrenar»**: se recalcula en el momento con todo el historial cada vez que abres la pantalla.
+- **Nunca cambia nada solo**: tú aceptas una por una, o «las de confianza media o alta».
+
+Al aceptar, el producto queda con ese mínimo propio y esa gran venta; desde entonces **la lista de pedidos sugiere pedir hasta la gran venta** (sin ella, hasta el doble del mínimo). Cada cambio queda en la auditoría («inventario.plan»). Un pedido pendiente que tú ya habías editado a mano no se toca.
+
+Ajustes: nivel de servicio, tope de dinero por producto (en mercancía; 0 = sin tope) y días de entrega por omisión.
+Aún no incluye estacionalidad (lluvias, diciembre…): necesita al menos un año de ventas.
 
 ---------------------------------------------------------------------------------------------------
 
