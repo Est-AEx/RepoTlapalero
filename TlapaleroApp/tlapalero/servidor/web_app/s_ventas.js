@@ -49,7 +49,7 @@
     const pagos = x.pagos || [];
     cuerpo.replaceChildren(
       h("h2", {}, (x.folio_texto || "Folio " + x.folio) + (x.estado !== "activa" ? " · CANCELADA" : "")),
-      h("p", { class: "suave" }, fechaCorta(x.fecha) + " · " + x.pago.replace(/_/g, " ") + (x.cliente ? " · " + x.cliente : "") + (x.tipo === "factura" ? " · pide factura" : "")),
+      h("p", { class: "suave" }, fechaCorta(x.fecha) + " · " + x.pago.replace(/_/g, " ") + (x.cliente ? " · " + x.cliente : "") + (x.tipo === "factura" ? " · pide factura" : "") + (x.atendio ? " · le atendió " + x.atendio : "")),
       h("table", { class: "tabla" }, h("tr", {}, h("th", {}, "Artículo"), h("th", { class: "num" }, "Cant."), h("th", { class: "num" }, "Importe")),
         (x.items || []).map((i) => h("tr", {}, h("td", {}, i.descripcion || i.codigo, h("div", { class: "nota-linea" }, i.codigo + " · " + dinero(i.precio) + " c/u")), h("td", { class: "num" }, i.cantidad), h("td", { class: "num" }, dinero(i.subtotal))))),
       h("div", { class: "fila", style: "margin-top:8px" }, h("div", { class: "crece suave" }, x.descuento ? "Incluye descuento por efectivo de " + dinero(x.descuento) : ""), h("div", { class: "total" }, dinero(x.total))),

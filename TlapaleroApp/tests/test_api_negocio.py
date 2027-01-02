@@ -77,6 +77,7 @@ def test_venta_efectivo_con_descuento_idempotente_y_ticket(srv, sesiones):
     assert srv.get("/ventas/resumen", headers=h).json()["total"] == 184.0
     txt = srv.get(f"/ventas/{folio}/ticket", params={"ancho": 58}, headers=h)
     assert txt.status_code == 200 and "184.00" in txt.text
+    assert v1["venta"]["atendio"] == "ana" and "Le atendio: ana" in txt.text             # la atendió ana aunque lo pida el root
     pdf = srv.get(f"/ventas/{folio}/ticket", params={"formato": "pdf"}, headers=h)
     assert pdf.content[:4] == b"%PDF"
     assert srv.get(f"/ventas/{folio}/nota.pdf", headers=h).content[:4] == b"%PDF"

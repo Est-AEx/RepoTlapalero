@@ -30,9 +30,13 @@ def _centrar(t: str, w: int) -> list[Linea]:
     return [(l.center(w).rstrip(), False) for l in (textwrap.wrap(t, w) or [""])]
 
 
-def lineas_extra(venta) -> tuple[list[str], list[str]]:
-    """(líneas de encabezado, líneas de pie) con el subrogado, la entrega a domicilio y el estado del pago, si aplican."""
+def lineas_extra(venta, acentos: bool = False) -> tuple[list[str], list[str]]:
+    """(líneas de encabezado, líneas de pie) con quién atendió, el subrogado, la entrega a domicilio y el estado del pago, si aplican.
+
+    ``acentos``: el ticket de impresora térmica va sin acentos; la nota en hoja carta sí los lleva."""
     enc, pie = [], []
+    if getattr(venta, "atendio", ""):
+        enc.append(f"{'Le atendió' if acentos else 'Le atendio'}: {venta.atendio}")
     if getattr(venta, "subrogado", ""):
         enc.append(f"Subrogado: {venta.subrogado}")
     if getattr(venta, "entrega", "mostrador") == "domicilio":

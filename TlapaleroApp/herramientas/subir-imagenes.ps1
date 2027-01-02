@@ -1,4 +1,4 @@
-<#
+﻿<#
  Sube las FOTOS de productos desde esta computadora (Windows) al servidor. Las fotos NO están en el repositorio: tu carpeta es la original.
 
  Qué hace, en orden:

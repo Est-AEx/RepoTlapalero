@@ -130,7 +130,7 @@ Detalle de lo que hace cada bloque:
   * *Crédito:* `sin crédito` (por omisión), `habilitado` o `a revisión`. Solo se cambia con su propia acción (no por importación) y queda en la auditoría.
   * *Direcciones:* hasta **3 por cliente**, con etiqueta, referencia y coordenadas opcionales; un botón abre el punto en el mapa (Google Maps o la app de mapas del teléfono).
   * *Subrogados:* personas autorizadas a recoger o pagar por el cliente.
-* **Ventas a domicilio y pagos diferidos (Fase 5).** Al vender se elige *mostrador* o **domicilio** (requiere cliente con dirección), y el pago puede ser *pagado ahora*, **contra entrega** (solo domicilio), **a cuenta** (anticipo + fecha en que pagará) o **pago posterior** (fecha promesa). Las dos últimas exigen un cliente con crédito. Un cliente *a revisión* con pendientes pide **confirmación explícita** antes de venderle a crédito. El ticket y la nota PDF imprimen el envío, quién recoge, lo pagado, el saldo y la fecha promesa.
+* **Ventas a domicilio y pagos diferidos (Fase 5).** Al vender se elige *mostrador* o **domicilio** (requiere cliente con dirección), y el pago puede ser *pagado ahora*, **contra entrega** (solo domicilio), **a cuenta** (anticipo + fecha en que pagará) o **pago posterior** (fecha promesa). Las dos últimas exigen un cliente con crédito. Un cliente *a revisión* con pendientes pide **confirmación explícita** antes de venderle a crédito. El ticket y la nota PDF imprimen el envío, quién recoge, lo pagado, el saldo y la fecha promesa. Ambos también dicen **«Le atendió <usuario>»** (el usuario que hizo la venta; en las ventas anteriores a esta función no sale).
 * **Pagos pendientes (Fase 6).**
   * *Clientes que nos deben:* saldo por venta, lo vencido, cobros parciales (cada uno con fecha, forma de pago y nota).
   * *Lo que debemos a proveedores:* se captura el **costo del pedido** y la fecha aproximada de pago, y se registran pagos parciales; avisa de pedidos recibidos sin costo.
@@ -242,7 +242,7 @@ cd TlapaleroApp
 QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 ```
 
-* **Python:** 499 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
+* **Python:** 503 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
 * **Android:** pruebas unitarias de API, contratos contra JSON reales del servidor y temas (`ApiTest`, `ContratoTest`, `TemasTest`).
 * **App web:** pruebas de que la sintaxis JavaScript es válida y de que cada ruta que usa existe en el servidor; además se recorrió a mano en un navegador real (iniciar sesión con muchos intentos fallidos, cliente con dirección, venta a domicilio con pago posterior, cobro parcial, foto y subida de foto).
 * Cubren persistencia, errores, deshacer, consola, GUI sin pantalla, ventas/inventario, API completa, modos del servidor, respaldos, usuarios/auditoría, escritorio conectado (con un servidor real por red local), fotos, crédito/direcciones/subrogados y pagos pendientes.
@@ -309,6 +309,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 | 021 | Sin límite de intentos de ingreso y app web con las Fases 2 a 6 |
 | 022 | App web completa (paridad con Android) |
 | 023 | Flujo de trabajo de las fotos (fuera del repositorio) |
+| 024 | «Le atendió <usuario>» en el ticket y en la nota de venta |
 
 ---
 

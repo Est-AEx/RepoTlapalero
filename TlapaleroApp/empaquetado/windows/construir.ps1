@@ -1,4 +1,4 @@
-<#
+﻿<#
  Construye el INSTALADOR de TlapOS para Windows (no instala nada en esta computadora).
 
  Resultado:  TlapaleroApp\dist\Instalar-TlapOS-<version>.exe     (es el archivo que llevas a cada caja)
@@ -20,7 +20,7 @@ $ErrorActionPreference = "Stop"
 $app = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path          # ...\TlapaleroApp
 $version = (Get-Content (Join-Path $app "empaquetado\VERSION") -Raw).Trim()
 Set-Location $app
-Write-Host "== TlapOS $version: construyendo desde $app"
+Write-Host "== TlapOS ${version}: construyendo desde $app"
 
 # 1) Entorno aislado para construir (no toca tu Python global)
 $py = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } else { "python" }
@@ -49,18 +49,18 @@ Write-Host "== Programa listo en dist\TlapOS"
 if ($SinInstalador) { exit 0 }
 
 # 3) Instalador con Inno Setup
-$iscc = @("$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
           "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "No encuentro Inno Setup 6. Instálalo (https://jrsoftware.org/isinfo.php) o usa -SinInstalador." }
 
 # ¿las fotos son reales? (con Git LFS sin descargar son archivitos de texto de ~130 bytes)
-$args = @("/DVersion=$version")
+$opciones = @("/DVersion=$version")
 $foto = Get-ChildItem "data\imagenes" -Recurse -Include *.jpg, *.jpeg, *.png, *.JPG -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($SinFotos) { Write-Host "== Sin fotos (por -SinFotos)" }
-elseif ($foto -and $foto.Length -gt 1024) { $args += "/DConFotos"; Write-Host "== Se incluirán las fotos de productos" }
+elseif ($foto -and $foto.Length -gt 1024) { $opciones += "/DConFotos"; Write-Host "== Se incluirán las fotos de productos" }
 else { Write-Host "== Sin fotos: no van en el repositorio ni en el instalador. Viven en el servidor (herramientas\subir-imagenes.ps1)." }
 
-& $iscc @args "empaquetado\windows\tlapos.iss"
+& $iscc @opciones "empaquetado\windows\tlapos.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup falló." }
 Write-Host ""
 Write-Host "== LISTO: $app\dist\Instalar-TlapOS-$version.exe"

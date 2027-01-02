@@ -63,6 +63,7 @@ class Venta:
     pagos: list[dict] = field(default_factory=list)         # anticipos/abonos (no anulados)
     pagado: float = 0.0
     saldo: float = 0.0
+    atendio: str = ""                                       # usuario que hizo la venta («Le atendió …»); vacío en ventas anteriores
 
     @property
     def activa(self) -> bool:
@@ -234,10 +235,10 @@ class ServicioVentas:
         with self.db.transaccion():
             cur = self.db.ejecutar(
                 "INSERT INTO ventas(fecha, total, descuento, cliente, pago, nota, tipo, cliente_id, cliente_json, entrega, direccion_json, "
-                "estado_pago, fecha_promesa, subrogado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "estado_pago, fecha_promesa, subrogado, atendio) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ahora(), total, descuento, cliente.strip(), pago, nota.strip(), tipo, cliente_id,
                  json.dumps(cliente_fiscal, ensure_ascii=False) if cliente_fiscal else None,
-                 entrega, direccion_json, estado_pago, promesa, nombre_subrogado))
+                 entrega, direccion_json, estado_pago, promesa, nombre_subrogado, self._usuario()))
             folio = cur.lastrowid
             if anticipo > 0:
                 self._insertar_pago("venta", folio, anticipo, (metodo_anticipo or pago), "anticipo")
@@ -278,7 +279,7 @@ class ServicioVentas:
                      corte_id=v["corte_id"], exportada_en=v["exportada_en"], entrega=v["entrega"],
                      direccion_entrega=json.loads(v["direccion_json"]) if v["direccion_json"] else None,
                      estado_pago=v["estado_pago"], fecha_promesa=v["fecha_promesa"], subrogado=v["subrogado"],
-                     exportaciones=v["exportaciones"], pagos=pagos, pagado=v["total"] if v["estado_pago"] == "pagado" else pagado, saldo=saldo)
+                     exportaciones=v["exportaciones"], atendio=v["atendio"] or "", pagos=pagos, pagado=v["total"] if v["estado_pago"] == "pagado" else pagado, saldo=saldo)
 
     def listar(self, desde=None, hasta=None, incluir_canceladas: bool = True, limite: int = 500,
                tipo: Optional[str] = None) -> list[Venta]:

@@ -1410,3 +1410,15 @@ ENTRADA 023 · 2027-01-01 · Flujo de trabajo de las fotos (fuera del repositori
     systemctl falsos) con resultado correcto y su sintaxis con bash -n.
 NO PROBADO: subir-imagenes.ps1 en Windows real (no hay PowerShell aquí; es la parte con más riesgo de necesitar un ajuste), ni contra
   el servidor real. La revisión en el servidor solo funciona después de instalar el .run nuevo (si falta, el script avisa y sigue sin revisar).
+
+ENTRADA 024 · 2027-01-01 · «Le atendió <usuario>» en el ticket y en la nota de venta
+  - Pedido: que el ticket (texto o PDF de rollo) y la nota de venta en hoja carta digan quién atendió.
+  - Hecho: la venta guarda el usuario que la confirma (columna ventas.atendio, esquema de base de datos 11, migración automática; las
+    ventas anteriores quedan vacías y simplemente no llevan la línea). Ticket: «Le atendio: <usuario>» (sin acento, igual que el resto
+    del ticket para impresoras térmicas); nota en carta: «Le atendió: <usuario>». Sale en las dos del servidor, así que la app
+    Android, la web y el escritorio conectado lo imprimen sin cambios. Es quien tenía la sesión al vender (no quien pide el ticket
+    después). La web lo muestra también en el detalle de la venta.
+  - Pruebas: tests/test_atendio.py (4) + una comprobación en test_api_negocio.py (vende «ana», el root pide el ticket y dice ana);
+    las pruebas de versión de esquema pasan de 10 a 11. Suite Python completa: ver cifra en el README.
+NO PROBADO: impresión en una térmica real; la app Android no muestra «atendió» en su pantalla de detalle (sí en el ticket y la nota
+  que genera el servidor); ventas hechas con un usuario desactivado o renombrado conservan el nombre que tenía al vender.

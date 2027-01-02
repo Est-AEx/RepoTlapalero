@@ -70,7 +70,7 @@ def generar_factura(venta, ruta: str, negocio: dict, logo: Optional[str] = None)
             if venta.cliente:
                 pdf.drawString(mi, y, f"Cliente: {venta.cliente}")
                 y -= 14
-            for linea in lineas_extra(venta)[0]:
+            for linea in lineas_extra(venta, acentos=True)[0]:
                 pdf.drawString(mi, y, _recortar(pdf, linea, "Helvetica", 10, ancho - mi - md))
                 y -= 14
             if venta.nota:

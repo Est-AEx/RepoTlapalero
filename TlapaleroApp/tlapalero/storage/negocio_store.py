@@ -325,6 +325,10 @@ class NegocioStore:
             if "exportada_en" in {f["name"] for f in self.consultar("PRAGMA table_info(ventas)")}:
                 self.ejecutar("UPDATE ventas SET exportaciones=1 WHERE exportada_en IS NOT NULL AND exportaciones=0")
             self.set_meta("esquema", "10")
+        if version < 11:                     # quién atendió la venta (sale en el ticket y en la nota)
+            if "atendio" not in {f["name"] for f in self.consultar("PRAGMA table_info(ventas)")}:
+                self.ejecutar("ALTER TABLE ventas ADD COLUMN atendio TEXT NOT NULL DEFAULT ''")
+            self.set_meta("esquema", "11")
 
     def cerrar(self) -> None:
         with self._lock:
