@@ -1397,3 +1397,16 @@ NO PROBADO: en un iPhone real; por la VPN real; la cámara (BarcodeDetector exig
   iPhone/Safari: si no hay, se escribe el código); subir logo/foto desde el selector de archivos del teléfono; exportar facturas con
   ventas reales desde la web (el servidor sí está probado); importar un CSV grande de códigos; cobrar/cancelar/registrar ingreso de
   mercancía desde la web de punta a punta con datos reales del negocio.
+
+ENTRADA 023 · 2027-01-01 · Flujo de trabajo de las fotos (fuera del repositorio)
+  - Pedido: las fotos no están en el repo y las agrega el dueño por su cuenta; armar el flujo.
+  - Hecho: data/imagenes/ entra a .gitignore (nunca van con git); construir.ps1 ya no espera fotos (el instalador sale sin ellas y el
+    escritorio conectado las baja del servidor); herramientas/subir-imagenes.ps1 (PC con Windows → servidor): revisa la carpeta,
+    detecta archivos de OneDrive que solo están en la nube, empaqueta con tar, copia con scp, REVISA en el servidor, copia a
+    /var/lib/tlapalero/imagenes sin borrar nada, pone dueño tlapalero y reinicia tlapalero-servidor (el servidor guarda la lista de
+    fotos en memoria, por eso hace falta reiniciar tras copiar a mano). Nuevo tlapalero/imagenes_cli.py (`revisar CARPETA`) con las
+    mismas reglas del servidor: carpeta por material, subtipo = 2 últimos caracteres, AGREGADOS/<material>, extensión, repetidas, >10 MB.
+  - Pruebas: tests/test_imagenes_cli.py (4) y la suite completa; el script del servidor se probó en simulación local (sudo y
+    systemctl falsos) con resultado correcto y su sintaxis con bash -n.
+NO PROBADO: subir-imagenes.ps1 en Windows real (no hay PowerShell aquí; es la parte con más riesgo de necesitar un ajuste), ni contra
+  el servidor real. La revisión en el servidor solo funciona después de instalar el .run nuevo (si falta, el script avisa y sigue sin revisar).

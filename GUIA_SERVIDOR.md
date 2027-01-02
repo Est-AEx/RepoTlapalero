@@ -252,6 +252,35 @@ Conectado **sí** puedes vender/cobrar (baja el inventario del servidor), guarda
 - La app web (`/app/`) ya tiene TODAS las funciones de la app Android: inicio, vender/cotizar, inventario completo (con ingreso de mercancía), ventas y cobros, pagos pendientes, clientes y proveedores, catálogo, precios (masivo con deshacer), códigos de fabricantes, claves SAT, facturación, usuarios y auditoría, negocio y logo, y temas. Desde el local se ve todo; por la VPN solo cotizar, inventario, catálogo (lectura), códigos de fabricantes y cuenta.
 - **Sin límite de intentos de ingreso**: nadie se bloquea por equivocarse de contraseña; los intentos fallidos quedan en la auditoría (`auth.login_fallido`). Usa contraseñas largas.
 
+## 6i. Fotos de productos: flujo de trabajo (las fotos NO están en el repositorio)
+
+Las fotos se administran aparte del código. **Tu carpeta en la PC es la original**; el servidor guarda la copia que usan la web, Android y el escritorio conectado. Nunca se suben con `git`, por eso `TlapaleroApp/data/imagenes/` está en `.gitignore`.
+
+**Estructura de la carpeta** (la misma en tu PC y en el servidor, `/var/lib/tlapalero/imagenes/`):
+- Una subcarpeta por material, con el nombre que crea el servidor (`C-REG`, `CABLE`, `CMDEL`…; míralas con `sudo ls /var/lib/tlapalero/imagenes`).
+- Dentro, una foto por **subtipo**: el subtipo son los **dos últimos caracteres del nombre** (`C-REG60.jpg` → subtipo `60`). Sirve para todos los productos de ese material y subtipo.
+- `AGREGADOS/<material>/<nombre>.jpg` para las fotos de códigos agregados.
+- Extensiones: `.jpg .jpeg .png .gif .bmp .tiff`. Conviene ≤ 10 MB; desde la app el servidor las reduce a 1600 px.
+
+**Flujo normal (fotos nuevas o corregidas)**
+1. Acomoda o cambia las fotos en tu carpeta de la PC (`...\patches_mas\imagenes`).
+2. En PowerShell, dentro de `TlapaleroApp\herramientas`:
+   ```powershell
+   .\subir-imagenes.ps1 -SoloRevisar     # primero revisa: dice qué fotos reconoce el servidor y cuáles ignoraría
+   .\subir-imagenes.ps1                  # si todo está bien: copia, pone el dueño correcto y reinicia el servicio
+   ```
+   Pide la contraseña de SSH y la de `sudo`. **No borra** fotos que ya estén en el servidor (solo agrega o reemplaza las del mismo nombre). El reinicio dura unos segundos y cierra las sesiones abiertas.
+3. Abre un producto en la app y comprueba que salga su foto.
+
+**Fotos sueltas**: el root también puede subir una foto desde la app (ficha del producto → «Subir o cambiar foto»); esas quedan solo en el servidor, así que **vuelve a copiarlas a tu carpeta** si quieres conservarlas en la PC (o baja la carpeta con `scp -r aex@192.168.1.4:/var/lib/tlapalero/imagenes .`).
+
+**Respaldos**: el respaldo automático incluye las fotos solo si lo activas (`con_imagenes`); como tu carpeta de la PC es la original, basta con cuidarla (OneDrive la respalda).
+
+**Instalador de Windows**: se construye **sin fotos** (`construir.ps1` ya no las espera). El escritorio conectado las baja del servidor bajo demanda.
+
+**Revisión a mano** (en el servidor, sobre cualquier carpeta):
+`sudo -u tlapalero env TLAPALERO_DATOS=/var/lib/tlapalero PYTHONPATH=/opt/tlapalero/app /opt/tlapalero/venv/bin/python -m tlapalero.imagenes_cli revisar /ruta/a/la/carpeta`
+
 ## 7. Respaldos (lo que te salva)
 
 - **Diario, automático, verificado**: copia consistente de las bases (aunque se esté vendiendo), `config.json` y, si quieres, imágenes; con suma de control por archivo y revisión de la cadena de auditoría. Se conservan el último de cada día (14), semana (8) y mes (12).

@@ -58,7 +58,7 @@ $args = @("/DVersion=$version")
 $foto = Get-ChildItem "data\imagenes" -Recurse -Include *.jpg, *.jpeg, *.png, *.JPG -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($SinFotos) { Write-Host "== Sin fotos (por -SinFotos)" }
 elseif ($foto -and $foto.Length -gt 1024) { $args += "/DConFotos"; Write-Host "== Se incluirán las fotos de productos" }
-else { Write-Warning "Las fotos no están descargadas (¿falta 'git lfs pull'?). El instalador saldrá sin fotos." }
+else { Write-Host "== Sin fotos: no van en el repositorio ni en el instalador. Viven en el servidor (herramientas\subir-imagenes.ps1)." }
 
 & $iscc @args "empaquetado\windows\tlapos.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup falló." }

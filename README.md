@@ -229,6 +229,10 @@ Se abre en `http://SERVIDOR:8765/app/` (en iPhone: Compartir → *Agregar a pant
 
 Por la VPN solo se ven Inicio, Cotizar, Inventario, Catálogo (solo lectura), Códigos de fabricantes y Cuenta; ventas, precios, facturas y usuarios requieren estar en el local. La cámara del navegador exige HTTPS o `localhost`; sin ella se escribe el código.
 
+### 5c. Fotos de productos
+
+No están en el repositorio. Tu carpeta en la PC es la original y `TlapaleroApp\herramientas\subir-imagenes.ps1` la revisa, la copia al servidor (`/var/lib/tlapalero/imagenes`) y reinicia el servicio. Detalle y estructura de carpetas: `GUIA_SERVIDOR.md` §6i.
+
 ---
 
 ## 6. Pruebas
@@ -238,7 +242,7 @@ cd TlapaleroApp
 QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 ```
 
-* **Python:** 495 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
+* **Python:** 499 pruebas pasan, 7 se omiten (las de paridad con el prototipo original se saltan solas si no existe `BarCodeProyect/`).
 * **Android:** pruebas unitarias de API, contratos contra JSON reales del servidor y temas (`ApiTest`, `ContratoTest`, `TemasTest`).
 * **App web:** pruebas de que la sintaxis JavaScript es válida y de que cada ruta que usa existe en el servidor; además se recorrió a mano en un navegador real (iniciar sesión con muchos intentos fallidos, cliente con dirección, venta a domicilio con pago posterior, cobro parcial, foto y subida de foto).
 * Cubren persistencia, errores, deshacer, consola, GUI sin pantalla, ventas/inventario, API completa, modos del servidor, respaldos, usuarios/auditoría, escritorio conectado (con un servidor real por red local), fotos, crédito/direcciones/subrogados y pagos pendientes.
@@ -304,6 +308,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests -q
 | 020 | Fases 2 a 6: fotos, catálogo PDF, crédito/direcciones/subrogados, domicilio y pagos diferidos, pagos pendientes |
 | 021 | Sin límite de intentos de ingreso y app web con las Fases 2 a 6 |
 | 022 | App web completa (paridad con Android) |
+| 023 | Flujo de trabajo de las fotos (fuera del repositorio) |
 
 ---
 

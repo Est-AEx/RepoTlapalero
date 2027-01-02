@@ -12,5 +12,7 @@ dist/
 data/negocio.db*
 data/salidas/
 data/respaldos/
+# Fotos de productos: se administran aparte y viven en el servidor (herramientas/subir-imagenes.ps1); no van al repositorio
+data/imagenes/
 
 .venv-empaquetado/
